@@ -6,211 +6,210 @@ import {
   ArrowRight,
   BarChart3,
   BookOpen,
-  Briefcase,
-  Camera,
   CheckCircle2,
   Compass,
-  FileText,
-  Languages,
   Mic,
   Sparkles,
-  Volume2,
+  Target,
+  Clock,
+  HelpCircle,
+  TrendingUp,
 } from "lucide-react";
+import { PageReveal } from "@/components/PageReveal";
 
 const FEATURES = [
   {
-    title: "Real-Time AI Conversations",
-    desc: "Practice natural two-way voice conversations on any topic with full-duplex barge-in and low-latency local TTS.",
+    title: "Real-Time AI Conversation",
+    desc: "Speak on any topic and get instant feedback like a real coach.",
     icon: Mic,
-    span: "md:col-span-2",
-    status: "Available",
+    iconBg: "bg-violet-100 text-[#6C3BFF]",
+    href: "/voice",
   },
   {
-    title: "AI Mock Interviews",
-    desc: "Upload your CV and practice personalized interviews for your target job role with adaptive follow-ups.",
-    icon: FileText,
-    span: "md:col-span-1",
-    status: "Available",
-  },
-  {
-    title: "Instant Grammar Correction",
-    desc: "Understand mistakes and learn natural, professional sentence formation without breaking call flow.",
+    title: "AI Detailed Feedback",
+    desc: "Get insights on fluency, grammar, and pronunciation.",
     icon: Sparkles,
-    span: "md:col-span-1",
-    status: "Available",
+    iconBg: "bg-emerald-100 text-emerald-600",
+    href: "/grammar",
   },
   {
-    title: "Pronunciation Practice",
-    desc: "Improve clarity, V/W & TH sounds, syllable stress, and speaking rhythm.",
-    icon: Volume2,
-    span: "md:col-span-1",
-    status: "Available",
+    title: "All Skill Levels",
+    desc: "From beginner to advanced — practice at your own pace.",
+    icon: BookOpen,
+    iconBg: "bg-blue-100 text-blue-600",
+    href: "/roadmap",
   },
   {
-    title: "Hindi to English Coaching",
-    desc: "Understand tricky grammar concepts in Hindi while building confidence to think in English.",
-    icon: Languages,
-    span: "md:col-span-1",
-    status: "Available",
+    title: "Various Scenarios",
+    desc: "Job interviews, daily talks, presentations and more.",
+    icon: Target,
+    iconBg: "bg-amber-100 text-amber-600",
+    href: "/conversation",
   },
   {
-    title: "Personalized Learning",
-    desc: "90-day roadmap and daily practice plans adapted to your goals and mistake history.",
+    title: "Personalized Coaching",
+    desc: "Get custom tips to improve faster and smarter.",
     icon: Compass,
-    span: "md:col-span-1",
-    status: "Available",
+    iconBg: "bg-indigo-100 text-indigo-600",
+    href: "/daily-practice",
   },
   {
-    title: "Professional Communication",
-    desc: "Prepare for daily standups, architecture discussions, client calls, and presentations.",
-    icon: Briefcase,
-    span: "md:col-span-1",
-    status: "Available",
-  },
-  {
-    title: "Progress Tracking",
-    desc: "Review speaking duration, fluency indicators, vocabulary growth, and interview reports over time.",
+    title: "Track Your Progress",
+    desc: "See your improvement with beautiful analytics.",
     icon: BarChart3,
-    span: "md:col-span-1",
-    status: "Available",
+    iconBg: "bg-teal-100 text-teal-600",
+    href: "/dashboard",
   },
 ];
 
 export function FeaturesAndInterviewSection() {
   return (
     <>
-      {/* SECTION 6: FEATURES BENTO GRID */}
-      <section id="features" className="py-16 md:py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10">
-        <div className="max-w-2xl space-y-3">
-          <div className="text-xs font-bold uppercase tracking-wider text-[#6C3BFF]">Platform Capabilities</div>
+      {/* FEATURES GRID (Light lavender/white) */}
+      <section id="features" className="py-16 md:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10">
+        <PageReveal className="text-center max-w-2xl mx-auto space-y-2.5">
+          <div className="flex items-center w-[300px] mx-auto justify-center px-3 py-1 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white text-[11px] font-bold uppercase tracking-widest">
+            Why Choose SpeakPro
+          </div>
           <h2 className="text-3xl sm:text-4xl font-extrabold text-[#0B1026] tracking-tight">
             Everything you need to communicate with confidence.
           </h2>
-          <p className="text-base text-slate-600">
-            Built for software developers, professionals, and job seekers who want practical speaking fluency.
+          <p className="text-sm sm:text-base text-slate-600 font-semibold">
+            Powerful tools to practice, improve and achieve your goals.
           </p>
-        </div>
+        </PageReveal>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {FEATURES.map((f) => {
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {FEATURES.map((f, idx) => {
             const Icon = f.icon;
             return (
-              <div
-                key={f.title}
-                className={`${f.span} group rounded-3xl bg-white border border-slate-200/90 p-6 shadow-sm hover:shadow-md hover:border-[#6C3BFF]/40 transition-all flex flex-col justify-between gap-4`}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="h-11 w-11 rounded-2xl bg-[#6C3BFF]/10 text-[#6C3BFF] flex items-center justify-center group-hover:bg-[#6C3BFF] group-hover:text-white transition-colors">
-                    <Icon className="h-5 w-5" />
+              <PageReveal key={f.title} delay={idx * 0.04}>
+                <Link
+                  href={f.href}
+                  className="group h-full rounded-2xl bg-white border border-violet-100 hover:border-[#6C3BFF]/40 p-5 shadow-sm hover:shadow-md transition-all flex items-center justify-between gap-4"
+                >
+                  <div className="space-y-3">
+                    <div className={`h-10 w-10 rounded-xl font-bold flex items-center justify-center ${f.iconBg}`}>
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-[20px] font-bold text-[#0B1026]">{f.title}</h3>
+                      <p className="text-[13px] font-semibold text-slate-600 mt-1 leading-relaxed">{f.desc}</p>
+                    </div>
                   </div>
-                  <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    {f.status}
+                  <span className="h-8 w-8 rounded-full border border-slate-200 group-hover:border-[#6C3BFF] group-hover:bg-[#6C3BFF] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                    <ArrowRight className="h-3.5 w-3.5" />
                   </span>
-                </div>
-                <div className="space-y-1.5">
-                  <h3 className="text-lg font-bold text-[#0B1026]">{f.title}</h3>
-                  <p className="text-sm text-slate-600 leading-relaxed">{f.desc}</p>
-                </div>
-              </div>
+                </Link>
+              </PageReveal>
             );
           })}
         </div>
       </section>
 
-      {/* SECTION 7: AI INTERVIEW SHOWCASE (DARK NAVY) */}
-      <section className="py-16 md:py-24 bg-[#0B1026] text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-5 space-y-6">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#6C3BFF]/20 border border-[#8B5CF6]/30 text-[#A78BFA] text-xs font-semibold">
-              AI Interview Studio
-            </div>
+      {/* DARK NAVY CONTRAST BAND: PRACTICE MODE */}
+      <section
+        id="practice"
+        className="relative py-16 md:py-15 overflow-hidden text-white"
+        style={{
+          backgroundImage: "url('/dark-wave-banner-bg.png')",
+          backgroundSize: "cover",
+          backgroundPosition: "center",
+        }}
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[#070B22]/65"
+        />
+
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <PageReveal className="lg:col-span-5 space-y-5">
+            <span className="inline-flex items-center px-3 py-1  rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] border border-[#8B5CF6]/40 text-[#C4B5FD] text-[11px] font-bold uppercase tracking-wider">
+              Practice Mode
+            </span>
             <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight">
               Practice before the real interview.
             </h2>
-            <p className="text-slate-300 text-base leading-relaxed">
-              Upload your resume, select your target role and experience a personalized AI mock interview with
-              realistic follow-up questions.
+            <p className="text-slate-300 text-xl sm:text-base leading-relaxed">
+              Build confidence with realistic conversations, fluent responses and AI-powered feedback.
             </p>
-
-            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-sm text-slate-200">
-              {[
-                "Resume-based questions",
-                "Technical interviews",
-                "Behavioral interviews",
-                "Real-time follow-up questions",
-                "Communication feedback",
-                "Interview performance reports",
-              ].map((cap) => (
-                <li key={cap} className="flex items-center gap-2">
+            <ul className="space-y-2.5 text-sm text-slate-200">
+              {["Multiple topics & scenarios", "Resume-personalized follow-ups", "Track your progress"].map((item) => (
+                <li key={item} className="flex items-center gap-2.5">
                   <CheckCircle2 className="h-4 w-4 text-[#29E6B2] shrink-0" />
-                  <span>{cap}</span>
+                  <span>{item}</span>
                 </li>
               ))}
             </ul>
-
             <div className="pt-2">
               <Link
                 href="/ai-interview"
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-[#6C3BFF] hover:bg-[#5B2EE8] text-white text-sm font-semibold shadow-lg shadow-[#6C3BFF]/30 transition-all"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] hover:brightness-110 text-white text-sm font-semibold shadow-lg shadow-[#6C3BFF]/40 transition-all"
               >
-                Start My Mock Interview <ArrowRight className="h-4 w-4" />
+                Start Practicing Now <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
-          </div>
+          </PageReveal>
 
-          {/* Interview Room Preview Card */}
-          <div className="lg:col-span-7">
-            <div className="rounded-3xl border border-white/10 bg-[#121836] p-5 sm:p-6 shadow-2xl space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3.5 text-xs">
-                <div>
-                  <div className="font-bold text-white">Senior Full Stack Developer</div>
-                  <div className="text-slate-400">Section 3 of 6 • Technical Skills</div>
+          {/* Dark Glass Session Card with Circular Score Ring */}
+          <PageReveal className="lg:col-span-7" delay={0.08}>
+            <div className="rounded-3xl bg-[#0F1538]/85 border w-[563px] h-[319px] border-white/15 backdrop-blur-xl p-6 ml-[140px] shadow-2xl space-y-5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-full bg-gradient-to-br from-[#6C3BFF] to-[#8B5CF6] flex items-center justify-center">
+                    <Mic className="h-5 w-5 text-white" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-white">Your Practice Session</div>
+                    <div className="text-xs text-slate-400">Interview Preparation</div>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-1 rounded-full bg-white/10 text-slate-200">Question 4 of 12</span>
-                  <span className="px-2.5 py-1 rounded-full bg-[#6C3BFF]/30 text-[#C4B5FD] font-mono">18:42</span>
-                </div>
+                <span className="text-xs font-bold px-3 py-1 rounded-full bg-[#29E6B2]/15 border border-[#29E6B2]/35 text-[#29E6B2]">
+                  Score 92% ↗
+                </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
-                <div className="sm:col-span-2 rounded-2xl bg-[#0B1026]/80 border border-white/10 p-5 space-y-4">
-                  <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-full bg-gradient-to-br from-[#6C3BFF] to-[#8B5CF6] flex items-center justify-center">
-                      <Volume2 className="h-5 w-5 text-white" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-semibold text-[#29E6B2]">Alex • AI Interviewer</div>
-                      <div className="text-[11px] text-slate-400">Sample Interview Preview</div>
-                    </div>
-                  </div>
-                  <p className="text-base font-medium text-white leading-relaxed">
-                    &ldquo;How would you prevent two users from booking the same ticket at the same time?&rdquo;
-                  </p>
-                  <div className="flex items-center gap-1 h-5" aria-hidden="true">
-                    {[10, 18, 12, 20, 14, 16, 8, 18, 12, 15].map((h, i) => (
-                      <span key={i} style={{ height: h }} className="w-1 rounded-full bg-[#29E6B2]/80" />
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
+                <div className="sm:col-span-8 space-y-4">
+                  <div className="flex items-center gap-1.5 h-12" aria-hidden="true">
+                    {[16, 28, 22, 40, 26, 36, 18, 44, 30, 24, 38, 20, 32, 16, 28, 18].map((h, i) => (
+                      <span
+                        key={i}
+                        style={{ height: h }}
+                        className="w-1.5 rounded-full bg-gradient-to-t from-[#6C3BFF] to-[#A78BFA]"
+                      />
                     ))}
                   </div>
+                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#29E6B2]/15 border border-[#29E6B2]/30 text-xs font-medium text-[#29E6B2]">
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Excellent! Keep going.
+                  </div>
                 </div>
 
-                <div className="rounded-2xl bg-[#0B1026]/80 border border-white/10 p-4 flex flex-col items-center justify-center aspect-video sm:aspect-square text-center space-y-2">
-                  <Camera className="h-7 w-7 text-slate-400" />
-                  <span className="text-xs text-slate-300 font-medium">Candidate Camera</span>
-                  <span className="text-[10px] text-emerald-400">Local Preview Only</span>
+                <div className="sm:col-span-4 flex justify-center">
+                  <div className="h-28 w-28 rounded-full border-[8px] border-[#29E6B2] bg-[#070B20] flex flex-col items-center justify-center shadow-[0_0_25px_-5px_rgba(41,230,178,0.45)]">
+                    <span className="text-2xl font-extrabold text-white">92%</span>
+                    <span className="text-[10px] text-[#29E6B2] font-semibold">Sample Est.</span>
+                  </div>
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-white/5 border border-white/10 p-4 text-xs text-slate-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                <span>
-                  <strong className="text-[#29E6B2]">Feedback Preview:</strong> Evaluates concurrency control,
-                  database locking, Redis atomic operations, and trade-offs.
-                </span>
-                <span className="text-[11px] text-slate-400 shrink-0 flex items-center gap-1">
-                  <BookOpen className="h-3.5 w-3.5" /> Practice Estimate
-                </span>
+              <div className="grid grid-cols-3 gap-3 pt-1">
+                {[
+                  { label: "Time", val: "2:45", icon: Clock },
+                  { label: "Questions", val: "12", icon: HelpCircle },
+                  { label: "Accuracy", val: "92%", icon: TrendingUp },
+                ].map(({ label, val, icon: Icon }) => (
+                  <div key={label} className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center gap-2.5">
+                    <Icon className="h-4 w-4 text-[#A78BFA] shrink-0" />
+                    <div>
+                      <div className="text-sm font-bold text-white leading-tight">{val}</div>
+                      <div className="text-[10px] text-slate-400">{label}</div>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
-          </div>
+          </PageReveal>
         </div>
       </section>
     </>

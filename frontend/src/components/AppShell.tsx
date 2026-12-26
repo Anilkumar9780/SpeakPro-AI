@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   BarChart3,
   BookOpen,
@@ -24,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
+import { BrandLogo } from "@/components/BrandLogo";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -68,7 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (PUBLIC_ROUTES.has(pathname)) {
     return (
-      <div className="h-screen w-screen overflow-y-auto overflow-x-hidden scroll-smooth bg-[#F8F9FF] text-[#0B1026]">
+      <div className="h-screen w-screen overflow-y-auto overflow-x-hidden scroll-smooth bg-[#F6F5FF] text-[#0B1026]">
         {children}
       </div>
     );
@@ -83,23 +85,54 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Hide sidebar and normal navigation during active fullscreen AI Interview room
   if (pathname.startsWith("/ai-interview/session/")) {
-    return <div className="h-screen w-screen overflow-hidden bg-background text-foreground">{children}</div>;
+    return (
+      <div className="h-screen w-screen overflow-hidden bg-animated-navy text-foreground">
+        {children}
+      </div>
+    );
   }
 
+  const isDashboard = pathname === "/dashboard";
+  const isVoice = pathname === "/voice";
+
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-background text-foreground">
+    <div className="h-screen w-screen overflow-hidden flex bg-background text-foreground relative">
+      {/* Subtle page-specific ambient background imagery */}
+      {isDashboard && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0 opacity-0 dark:opacity-100 transition-opacity duration-500"
+        >
+          <div
+            className="absolute inset-0 bg-cover bg-center bg-no-repeat scale-[1.02]"
+            style={{ backgroundImage: "url('/flexspeak-ai-dashboard-background.png')" }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-br from-[#06091A]/90 via-[#090E28]/80 to-[#120C32]/85" />
+        </div>
+      )}
+
+      {isVoice && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0 opacity-0 dark:opacity-100 transition-opacity duration-500"
+        >
+          <div
+            className="absolute inset-0 bg-cover bg-center bg-no-repeat"
+            style={{ backgroundImage: "url('/flexspeak-ai-voice-background.png')" }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#06091A]/85 via-[#070B22]/75 to-[#06091A]/90" />
+        </div>
+      )}
+
       {/* Fixed Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col h-screen shrink-0 border-r border-border bg-card/85 backdrop-blur-md">
+      <aside className="relative z-20 hidden lg:flex lg:w-64 lg:flex-col h-screen shrink-0 border-r border-border bg-white/85 dark:bg-[#080C22]/85 backdrop-blur-xl">
         <div className="h-16 px-4 shrink-0 flex items-center border-b border-border">
           <Link
-            href="/dashboard"
-            className="flex items-center rounded-xl dark:bg-white/95 dark:px-2.5 dark:py-1 transition-transform hover:scale-[1.01]"
+            href="/"
+            className="flex items-center px-1 py-1 transition-transform hover:scale-[1.02]"
+            title="SpeakPro Home"
           >
-            <img
-              src="/flexspeak-logo.png"
-              alt="FlexSpeak AI"
-              className="h-8 w-auto object-contain"
-            />
+            <BrandLogo size="md" />
           </Link>
         </div>
 
@@ -114,13 +147,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
                   active
-                    ? "bg-indigo-500/15 text-indigo-500 dark:text-indigo-400 border border-indigo-500/25 shadow-sm"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted/70"
+                    ? "bg-gradient-to-r from-[#6C3BFF]/25 to-[#8B5CF6]/15 text-[#6C3BFF] dark:text-white border border-[#8B5CF6]/45 shadow-[0_0_20px_-8px_rgba(124,58,237,0.7)]"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/70 border border-transparent"
                 }`}
               >
-                <Icon className="h-4 w-4 shrink-0" />
+                {active && (
+                  <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-gradient-to-b from-[#8B5CF6] to-[#29E6B2]" />
+                )}
+                <Icon
+                  className={`h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110 ${
+                    active ? "text-[#6C3BFF] dark:text-[#29E6B2]" : ""
+                  }`}
+                />
                 <span className="truncate">{item.label}</span>
               </Link>
             );
@@ -128,16 +168,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="p-3.5 shrink-0 border-t border-border space-y-2.5">
-          <div className="rounded-lg bg-muted/60 p-3 text-xs space-y-1.5">
+          <div className="rounded-xl bg-muted/60 border border-border/80 p-3 text-xs space-y-1.5 backdrop-blur-md">
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">Backend</span>
-              <span className={backendConnected ? "text-emerald-500 dark:text-emerald-400 font-medium" : "text-amber-500"}>
+              <span
+                className={
+                  backendConnected
+                    ? "text-emerald-600 dark:text-[#29E6B2] font-medium flex items-center gap-1.5"
+                    : "text-amber-500 flex items-center gap-1.5"
+                }
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    backendConnected ? "bg-emerald-500 dark:bg-[#29E6B2]" : "bg-amber-500"
+                  }`}
+                />
                 {backendConnected ? "Local Ready" : "Connecting..."}
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">Ollama AI</span>
-              <span className={ollamaConnected ? "text-emerald-500 dark:text-emerald-400 font-medium" : "text-rose-500"}>
+              <span
+                className={
+                  ollamaConnected
+                    ? "text-emerald-600 dark:text-[#29E6B2] font-medium flex items-center gap-1.5"
+                    : "text-rose-500 flex items-center gap-1.5"
+                }
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    ollamaConnected ? "bg-emerald-500 dark:bg-[#29E6B2]" : "bg-rose-500"
+                  }`}
+                />
                 {ollamaConnected ? "Connected" : "Offline"}
               </span>
             </div>
@@ -145,41 +207,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <button
             onClick={toggleTheme}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-border text-xs font-medium hover:bg-muted transition-colors"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-border bg-muted/40 hover:bg-muted/80 text-xs font-medium transition-colors"
           >
-            {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            {theme === "dark" ? <Sun className="h-3.5 w-3.5 text-amber-300" /> : <Moon className="h-3.5 w-3.5 text-indigo-600" />}
             {theme === "dark" ? "Switch to Light" : "Switch to Dark"}
           </button>
         </div>
       </aside>
 
       {/* Main Column: Fixed Top Header + Scrollable Page Content */}
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+      <div className="relative z-10 flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
         {/* Fixed Header (Desktop + Mobile) */}
-        <header className="h-16 shrink-0 px-4 md:px-6 border-b border-border bg-card/85 backdrop-blur-md flex items-center justify-between gap-4 z-20">
+        <header className="h-16 shrink-0 px-4 md:px-6 border-b border-border bg-white/80 dark:bg-[#080C22]/75 backdrop-blur-xl flex items-center justify-between gap-4 z-20">
           <div className="flex items-center gap-3 min-w-0">
             <Link
               href="/"
-              className="lg:hidden flex items-center rounded-lg dark:bg-white/95 dark:px-2 dark:py-0.5"
+              className="lg:hidden flex items-center"
             >
-              <img
-                src="/flexspeak-logo.png"
-                alt="FlexSpeak AI"
-                className="h-7 w-auto object-contain"
-              />
+              <BrandLogo size="sm" />
             </Link>
             <div className="hidden lg:flex items-center gap-2.5 min-w-0">
-              <currentNav.icon className="h-4 w-4 text-indigo-500 shrink-0" />
-              <span className="font-semibold text-sm truncate">{currentNav.label}</span>
+              <div className="h-8 w-8 rounded-lg bg-[#6C3BFF]/15 border border-[#8B5CF6]/30 flex items-center justify-center">
+                <currentNav.icon className="h-4 w-4 text-[#6C3BFF] dark:text-[#A78BFA] shrink-0" />
+              </div>
+              <span className="font-semibold text-sm tracking-tight truncate">{currentNav.label}</span>
             </div>
           </div>
 
           <div className="flex items-center gap-2.5">
-            <div className="hidden sm:flex items-center gap-2 text-[11px] px-2.5 py-1 rounded-full border border-border bg-muted/50">
+            <div className="hidden sm:flex items-center gap-2 text-[11px] px-3 py-1.5 rounded-full border border-border bg-muted/50 backdrop-blur-md">
               <span
                 className={`h-2 w-2 rounded-full ${
                   backendConnected && ollamaConnected
-                    ? "bg-emerald-500"
+                    ? "bg-emerald-500 dark:bg-[#29E6B2] animate-pulse"
                     : backendConnected
                       ? "bg-amber-500"
                       : "bg-rose-500"
@@ -193,17 +253,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     : "Connecting..."}
               </span>
             </div>
+            <Link
+              href="/voice"
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold glow-btn-purple"
+            >
+              <Mic className="h-3.5 w-3.5" /> Start Call
+            </Link>
             <button
               onClick={toggleTheme}
-              className="p-2 rounded-lg border border-border hover:bg-muted transition-colors"
+              className="p-2 rounded-xl border border-border bg-muted/40 hover:bg-muted transition-colors"
               aria-label="Toggle theme"
               title={theme === "dark" ? "Switch to Light" : "Switch to Dark"}
             >
-              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {theme === "dark" ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-indigo-600" />}
             </button>
             <button
               onClick={() => setMobileOpen(!mobileOpen)}
-              className="lg:hidden p-2 rounded-lg border border-border hover:bg-muted transition-colors"
+              className="lg:hidden p-2 rounded-xl border border-border bg-muted/40 hover:bg-muted transition-colors"
               aria-label="Menu"
             >
               {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
@@ -211,27 +277,42 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        {mobileOpen && (
-          <div className="lg:hidden shrink-0 border-b border-border bg-card px-4 py-3 grid grid-cols-2 gap-1.5 max-h-64 overflow-y-auto">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = pathname === item.href;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileOpen(false)}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium ${
-                    active ? "bg-indigo-500/15 text-indigo-400" : "text-muted-foreground hover:bg-muted"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </Link>
-              );
-            })}
-          </div>
-        )}
+        <AnimatePresence>
+          {mobileOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.2 }}
+              className="lg:hidden shrink-0 border-b border-border bg-white/95 dark:bg-[#0B1026]/95 backdrop-blur-xl px-4 py-3 overflow-hidden"
+            >
+              <div className="grid grid-cols-2 gap-1.5 max-h-64 overflow-y-auto">
+                {NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const active =
+                    item.href === "/dashboard"
+                      ? pathname === "/dashboard"
+                      : pathname === item.href || pathname.startsWith(item.href + "/");
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setMobileOpen(false)}
+                      className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
+                        active
+                          ? "bg-[#6C3BFF]/20 text-[#6C3BFF] dark:text-white border border-[#8B5CF6]/40"
+                          : "text-muted-foreground hover:bg-muted"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Only the Page Content Scrolls */}
         <main className="flex-1 overflow-y-auto overflow-x-hidden">

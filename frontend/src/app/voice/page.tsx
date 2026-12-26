@@ -1139,44 +1139,52 @@ export default function VoiceCoachPage() {
     : 1;
 
   return (
-    <div className={fullScreen ? "fixed inset-0 z-50 bg-background p-6 overflow-y-auto space-y-6" : "space-y-6"}>
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <div
+      className={
+        fullScreen
+          ? "fixed inset-0 z-50 bg-animated-navy p-6 overflow-y-auto space-y-6"
+          : "space-y-6"
+      }
+    >
+      <div className="glass-card rounded-2xl p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">AI Voice Coach (Alex)</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-2xl font-extrabold tracking-tight">
+            AI Voice Coach <span className="text-gradient-purple">(Alex)</span>
+          </h1>
+          <p className="text-sm text-muted-foreground mt-0.5">
             Full-duplex local voice call • AudioWorklet + Streaming Kokoro TTS + Barge-in
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-medium ${
               callState === "reconnecting" || callState === "error"
                 ? "border-amber-500/40 text-amber-400 bg-amber-500/10"
                 : callActive
-                ? "border-emerald-500/40 text-emerald-400 bg-emerald-500/10"
-                : "border-border text-muted-foreground bg-card"
+                ? "border-[#29E6B2]/40 text-emerald-600 dark:text-[#29E6B2] bg-[#29E6B2]/10"
+                : "border-border text-muted-foreground bg-muted/40"
             }`}
           >
             <Wifi className="h-3 w-3" />
             {callState === "reconnecting" ? "Reconnecting" : callActive ? "Connected" : "Standby"}
           </span>
           {latency.stt_ms !== undefined && (
-            <span className="px-2.5 py-1 rounded-full bg-card border border-border">STT: {latency.stt_ms}ms</span>
+            <span className="px-2.5 py-1 rounded-full bg-muted/50 border border-border">STT: {latency.stt_ms}ms</span>
           )}
           {latency.ttfa_ms !== undefined && (
-            <span className="px-2.5 py-1 rounded-full bg-card border border-border">First Audio: {latency.ttfa_ms}ms</span>
+            <span className="px-2.5 py-1 rounded-full bg-muted/50 border border-border">First Audio: {latency.ttfa_ms}ms</span>
           )}
           {latency.llm_ms !== undefined && (
-            <span className="px-2.5 py-1 rounded-full bg-card border border-border">LLM: {latency.llm_ms}ms</span>
+            <span className="px-2.5 py-1 rounded-full bg-muted/50 border border-border">LLM: {latency.llm_ms}ms</span>
           )}
-          <span className="px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-400 font-mono font-semibold">
+          <span className="px-3 py-1 rounded-full bg-[#6C3BFF]/20 border border-[#8B5CF6]/35 text-[#6C3BFF] dark:text-[#C4B5FD] font-mono font-semibold">
             {formatDuration(durationSec)}
           </span>
           <button
             type="button"
             onClick={() => setFullScreen(!fullScreen)}
-            className="p-1.5 rounded-lg border border-border bg-card hover:bg-muted"
+            className="p-1.5 rounded-lg border border-border bg-muted/40 hover:bg-muted transition-colors"
             title={fullScreen ? "Exit Full Screen" : "Full Screen Mode"}
           >
             {fullScreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
@@ -1185,35 +1193,37 @@ export default function VoiceCoachPage() {
       </div>
 
       {errorMsg && (
-        <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-400">
+        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/35 text-xs text-rose-400 backdrop-blur-md">
           {errorMsg}
         </div>
       )}
 
       {micWarning && (
-        <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-400">
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-xs text-amber-400 backdrop-blur-md">
           {micWarning}
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 xl:col-span-8 rounded-2xl border border-border bg-card p-6 flex flex-col items-center justify-between gap-5 min-h-[520px] shadow-sm">
+        <div className="lg:col-span-7 xl:col-span-8 glass-card rounded-3xl p-6 flex flex-col items-center justify-between gap-5 min-h-[540px] relative overflow-hidden">
           <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2">
-              <span className="px-2.5 py-1 rounded-full bg-muted font-medium capitalize">{mode} mode</span>
-              <span className="text-muted-foreground">{topic}</span>
+              <span className="px-3 py-1 rounded-full bg-[#6C3BFF]/15 border border-[#8B5CF6]/30 text-[#6C3BFF] dark:text-[#C4B5FD] font-semibold capitalize">
+                {mode} mode
+              </span>
+              <span className="text-muted-foreground font-medium">{topic}</span>
             </div>
             <span
-              className={`px-2.5 py-1 rounded-full font-medium capitalize ${
+              className={`px-3 py-1 rounded-full font-semibold capitalize border ${
                 callState === "speaking"
-                  ? "bg-emerald-500/15 text-emerald-400"
+                  ? "bg-[#29E6B2]/15 border-[#29E6B2]/35 text-emerald-600 dark:text-[#29E6B2]"
                   : callState === "thinking"
-                  ? "bg-amber-500/15 text-amber-400"
+                  ? "bg-amber-500/15 border-amber-500/35 text-amber-400"
                   : callState === "user_speaking" || callState === "listening"
-                  ? "bg-indigo-500/15 text-indigo-400"
+                  ? "bg-[#6C3BFF]/20 border-[#8B5CF6]/40 text-[#6C3BFF] dark:text-[#C4B5FD]"
                   : callState === "error"
-                  ? "bg-rose-500/15 text-rose-400"
-                  : "bg-muted text-muted-foreground"
+                  ? "bg-rose-500/15 border-rose-500/35 text-rose-400"
+                  : "bg-muted/50 border-border text-muted-foreground"
               }`}
             >
               {micWarning && callState === "listening" ? "mic inactive" : callState.replace("_", " ")}
@@ -1222,25 +1232,37 @@ export default function VoiceCoachPage() {
 
           {/* Audio-Reactive Voice Orb */}
           <div className="my-6 flex flex-col items-center">
-            <div
-              style={{ transform: `scale(${orbScale})`, transition: "transform 90ms ease-out" }}
-              className={`h-36 w-36 rounded-full flex items-center justify-center shadow-2xl ${
-                callState === "speaking"
-                  ? "bg-gradient-to-br from-emerald-400 to-teal-600 shadow-emerald-500/30"
-                  : callState === "thinking"
-                  ? "bg-gradient-to-br from-amber-400 to-orange-600 shadow-amber-500/30"
-                  : "bg-gradient-to-br from-indigo-500 to-violet-600 shadow-indigo-500/30"
-              }`}
-            >
-              <Volume2 className="h-12 w-12 text-white" />
+            <div className="relative flex items-center justify-center">
+              <div
+                aria-hidden="true"
+                className={`absolute -inset-6 rounded-full blur-2xl transition-opacity duration-500 ${
+                  callState === "speaking"
+                    ? "bg-[#29E6B2]/30 opacity-100"
+                    : callState === "thinking"
+                    ? "bg-amber-500/25 opacity-100"
+                    : "bg-[#7C3AED]/35 opacity-80"
+                }`}
+              />
+              <div
+                style={{ transform: `scale(${orbScale})`, transition: "transform 90ms ease-out" }}
+                className={`relative h-40 w-40 rounded-full flex items-center justify-center shadow-2xl border border-white/20 ${
+                  callState === "speaking"
+                    ? "bg-gradient-to-br from-[#29E6B2] via-emerald-500 to-teal-700 shadow-[#29E6B2]/40 animate-pulse-orb"
+                    : callState === "thinking"
+                    ? "bg-gradient-to-br from-amber-400 to-orange-600 shadow-amber-500/40"
+                    : "bg-gradient-to-br from-[#6C3BFF] via-[#8B5CF6] to-indigo-700 shadow-[#7C3AED]/50 animate-pulse-orb"
+                }`}
+              >
+                <Volume2 className="h-14 w-14 text-white drop-shadow" />
+              </div>
             </div>
 
-            <canvas ref={canvasRef} width={360} height={64} className="mt-5 rounded-lg bg-muted/30" />
+            <canvas ref={canvasRef} width={380} height={64} className="mt-6 rounded-xl bg-[#06091A]/35 border border-border/60" />
 
             {/* Real Mic Volume Meter */}
-            <div className="w-48 h-1.5 bg-muted rounded-full overflow-hidden mt-2">
+            <div className="w-56 h-2 bg-muted/60 rounded-full overflow-hidden mt-2.5 border border-border/60">
               <div
-                className="h-full bg-indigo-500 transition-all duration-75"
+                className="h-full bg-gradient-to-r from-[#6C3BFF] via-[#A78BFA] to-[#29E6B2] transition-all duration-75"
                 style={{ width: `${Math.round(micLevel * 100)}%` }}
               />
             </div>
@@ -1250,7 +1272,7 @@ export default function VoiceCoachPage() {
             {!callActive ? (
               <button
                 onClick={startCall}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm shadow-lg"
+                className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-[#29E6B2] hover:brightness-110 text-[#06091A] font-bold text-sm shadow-[0_0_28px_-6px_rgba(41,230,178,0.65)] transition-all hover:scale-[1.02]"
               >
                 <Phone className="h-4 w-4" /> Start Voice Call
               </button>
@@ -1409,8 +1431,8 @@ export default function VoiceCoachPage() {
 
         {/* Right Panel: Config + Hardware Tests + Live Corrections */}
         <div className="lg:col-span-5 xl:col-span-4 space-y-5">
-          <div className="rounded-2xl border border-border bg-card p-5 space-y-4 shadow-sm">
-            <h2 className="text-sm font-semibold">Call Configuration</h2>
+          <div className="glass-card rounded-2xl p-5 space-y-4">
+            <h2 className="text-sm font-bold">Call Configuration</h2>
 
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground">Conversation Style</label>
@@ -1649,8 +1671,8 @@ export default function VoiceCoachPage() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-border bg-card p-5 space-y-3 shadow-sm">
-            <h2 className="text-sm font-semibold flex items-center gap-1.5">
+          <div className="glass-card rounded-2xl p-5 space-y-3">
+            <h2 className="text-sm font-bold flex items-center gap-1.5">
               <Sparkles className="h-4 w-4 text-amber-400" /> Live Correction Panel
             </h2>
             {latestGrammar ? (
@@ -1675,11 +1697,11 @@ export default function VoiceCoachPage() {
           </div>
 
           {/* Collapsible Developer Diagnostics (disabled/collapsed by default) */}
-          <div className="rounded-2xl border border-border bg-card p-5 space-y-2.5 shadow-sm">
+          <div className="glass-card rounded-2xl p-5 space-y-2.5">
             <button
               type="button"
               onClick={() => setDiagOpen(!diagOpen)}
-              className="w-full flex items-center justify-between text-xs font-semibold text-muted-foreground hover:text-foreground"
+              className="w-full flex items-center justify-between text-xs font-bold text-muted-foreground hover:text-foreground"
             >
               <span>Developer Diagnostics</span>
               <span>{diagOpen ? "Hide" : "Show"}</span>

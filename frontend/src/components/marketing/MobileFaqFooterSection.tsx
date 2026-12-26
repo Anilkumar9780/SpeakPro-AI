@@ -2,52 +2,54 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ChevronDown, Mic, Smartphone, Sparkles } from "lucide-react";
+import { ArrowRight, Plus, Minus, Send, Star } from "lucide-react";
+import { BrandLogo } from "@/components/BrandLogo";
+import { PageReveal } from "@/components/PageReveal";
+
+const TESTIMONIALS = [
+  {
+    name: "Rohit Sharma",
+    role: "Software Engineer",
+    initials: "RS",
+    avatarBg: "from-indigo-500 to-violet-600",
+    quote: "This platform boosted my interview confidence. Practicing real follow-up questions felt surprisingly natural.",
+  },
+  {
+    name: "Priya Mehta",
+    role: "Product Manager",
+    initials: "PM",
+    avatarBg: "from-emerald-500 to-teal-600",
+    quote: "Simple, practical tool to polish spoken clarity and daily meeting communication skills.",
+  },
+  {
+    name: "Amit Verma",
+    role: "Full Stack Developer",
+    initials: "AV",
+    avatarBg: "from-violet-600 to-purple-700",
+    quote: "Simple, effective, and super helpful — especially getting instant grammar fixes without breaking flow.",
+  },
+];
 
 const FAQS = [
   {
-    q: "What is FlexSpeak AI?",
-    a: "FlexSpeak AI is a local-first AI English communication coach and mock interview platform developed under Code Logic Flex. It helps you practice spoken English, grammar, pronunciation, and job interviews.",
+    q: "How does the AI feedback work?",
+    a: "It transcribes your voice locally with Faster-Whisper, generates natural replies via Ollama, and highlights grammar and phrasing improvements without interrupting your call flow.",
   },
   {
-    q: "How does the AI voice coach work?",
-    a: "It captures your speech via Web Audio API AudioWorklet, detects speech with Silero VAD, transcribes locally with Faster-Whisper, generates natural replies via Ollama, and speaks back using Kokoro neural TTS.",
+    q: "Can I use this for interview preparation?",
+    a: "Yes. Upload your PDF or DOCX resume and practice Technical, HR, Behavioral, Full Stack, Frontend, Backend, DevOps, and System Design mock interviews with adaptive follow-up questions.",
   },
   {
-    q: "Can I practice English as a beginner?",
-    a: "Yes. Alex adapts to your comfort level, allows natural thinking pauses without interrupting, and supports simple English or Hindi explanations when requested.",
+    q: "Is there a free trial?",
+    a: "Running SpeakPro locally on your computer is completely free with no paid APIs required.",
   },
   {
-    q: "Does FlexSpeak support Hindi?",
-    a: "Yes. It understands Hinglish and mixed Hindi-English speech, and can explain grammar corrections in Hindi while encouraging you to speak in English.",
+    q: "What devices are supported?",
+    a: "Modern desktop and mobile web browsers are supported today, with dedicated mobile companion apps planned.",
   },
   {
-    q: "Can I prepare for technical interviews?",
-    a: "Yes. The dedicated AI Interview Studio supports Technical, Full Stack, Frontend, Backend, DevOps, AI/ML, System Design, HR, and Behavioral interviews with adaptive follow-up questions.",
-  },
-  {
-    q: "Can I upload my own resume?",
-    a: "Yes. You can upload PDF or DOCX resumes up to 10 MB. FlexSpeak extracts your skills and projects locally to personalize your interview questions.",
-  },
-  {
-    q: "Is FlexSpeak free?",
-    a: "Yes, running FlexSpeak AI locally on your computer is free with no paid APIs required. Proposed Plus and Pro cloud/sync tiers are currently waitlist-only.",
-  },
-  {
-    q: "Is my voice recorded?",
-    a: "By default, voice recordings are not saved to disk unless you explicitly enable recording in settings or run a local mic test.",
-  },
-  {
-    q: "Is my personal data secure?",
-    a: "Yes. Speech recognition, LLM inference, TTS, and your SQLite learning database run locally on your machine without mandatory cloud uploads.",
-  },
-  {
-    q: "Can I use FlexSpeak on mobile?",
-    a: "Dedicated Android and iOS companion apps are Coming Soon. Today, you can access the responsive web interface from modern browsers.",
-  },
-  {
-    q: "Can I cancel my subscription?",
-    a: "No paid subscriptions are active yet. When paid plans launch, you will be able to cancel anytime.",
+    q: "Is my voice and resume data private?",
+    a: "Yes. Speech recognition, LLM inference, TTS, and your SQLite progress database run locally on your machine.",
   },
 ];
 
@@ -57,170 +59,156 @@ export function MobileFaqFooterSection() {
 
   return (
     <>
-      {/* SECTION 13: MOBILE APP SHOWCASE */}
-      <section className="py-16 md:py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
-        <div className="rounded-3xl bg-white border border-slate-200 shadow-lg p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-6 space-y-5">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#6C3BFF]/10 text-[#6C3BFF] text-xs font-semibold">
-              <Smartphone className="h-3.5 w-3.5" /> Mobile Companion
-            </div>
-            <h2 className="text-3xl sm:text-4xl font-extrabold text-[#0B1026] tracking-tight">
-              Your English coach, wherever you go.
-            </h2>
-            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-              Practice daily 5-minute warm-ups, review grammar mistakes, and connect to your local FlexSpeak AI engine over Wi-Fi.
-            </p>
-            <div className="flex flex-wrap gap-3 pt-1">
-              <span className="px-4 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700">
-                Android App • Coming Soon
-              </span>
-              <span className="px-4 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700">
-                iOS App • Coming Soon
-              </span>
-            </div>
-          </div>
-
-          <div className="lg:col-span-6 flex justify-center">
-            <div className="w-72 rounded-[36px] border-4 border-[#0B1026] bg-[#0B1026] text-white p-4 shadow-2xl space-y-4">
-              <div className="w-16 h-1.5 rounded-full bg-white/20 mx-auto" />
-              <div className="rounded-2xl bg-[#121836] p-4 space-y-3">
-                <div className="text-xs text-slate-400">Good evening!</div>
-                <div className="text-sm font-bold">Ready for daily speaking?</div>
-                <div className="rounded-xl bg-[#6C3BFF] p-3 flex items-center justify-between">
-                  <span className="text-xs font-semibold">Start AI Voice Call</span>
-                  <Mic className="h-4 w-4" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2.5 text-[11px]">
-                <div className="rounded-xl bg-[#121836] p-3 space-y-1">
-                  <div className="text-slate-400">Daily Practice</div>
-                  <div className="font-bold text-[#29E6B2]">15 / 30 min</div>
-                </div>
-                <div className="rounded-xl bg-[#121836] p-3 space-y-1">
-                  <div className="text-slate-400">Interview Prep</div>
-                  <div className="font-bold text-white">Section 3/6</div>
-                </div>
-              </div>
-              <div className="rounded-xl bg-[#121836] p-3 text-[11px] text-slate-300 flex items-center gap-2">
-                <Sparkles className="h-3.5 w-3.5 text-[#29E6B2] shrink-0" />
-                <span>Personalized feedback synced locally</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* SECTION 14: FAQ */}
-      <section id="faq" className="py-16 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto space-y-8">
-        <div className="text-center space-y-2">
-          <div className="text-xs font-bold uppercase tracking-wider text-[#6C3BFF]">FAQ</div>
-          <h2 className="text-3xl font-extrabold text-[#0B1026] tracking-tight">Frequently Asked Questions</h2>
-        </div>
-
-        <div className="space-y-3">
-          {FAQS.map((item, idx) => {
-            const open = openIdx === idx;
-            return (
-              <div key={item.q} className="rounded-2xl bg-white border border-slate-200 overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setOpenIdx(open ? null : idx)}
-                  aria-expanded={open}
-                  className="w-full px-5 py-4 text-left flex items-center justify-between gap-4 text-sm font-semibold text-[#0B1026] hover:bg-slate-50/70"
-                >
-                  <span>{item.q}</span>
-                  <ChevronDown
-                    className={`h-4 w-4 text-slate-500 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
-                  />
-                </button>
-                {open && (
-                  <div className="px-5 pb-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
-                    {item.a}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* SECTION 15: FINAL CTA */}
-      <section className="py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
-        <div className="rounded-3xl bg-gradient-to-br from-[#0B1026] via-[#1B1445] to-[#6C3BFF] text-white p-8 sm:p-14 text-center space-y-6 shadow-2xl">
-          <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
-            Your next conversation starts here.
+      {/* TESTIMONIALS: WHAT OUR USERS SAY */}
+      <section className="py-16 md:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10">
+        <PageReveal className="text-center max-w-2xl mx-auto space-y-2.5">
+          <span className="inline-flex items-center px-3 py-1 rounded-full bg-violet-100 text-[#6C3BFF] text-[11px] font-bold uppercase tracking-widest">
+            What Our Users Say
+          </span>
+          <h2 className="text-3xl sm:text-4xl font-extrabold text-[#0B1026] tracking-tight">
+            Real people. Real results.
           </h2>
-          <p className="text-slate-200 max-w-xl mx-auto text-sm sm:text-base">
-            Build the confidence to speak English at work, in interviews and in everyday life.
+          <p className="text-xs text-slate-500">
+            Sample learner feedback preview illustrating typical goals and outcomes.
           </p>
-          <div className="flex flex-wrap items-center justify-center gap-3.5 pt-2">
+        </PageReveal>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 relative">
+          {TESTIMONIALS.map((t, idx) => (
+            <PageReveal key={t.name} delay={idx * 0.06} className="relative flex">
+              <div className="w-full rounded-2xl bg-white border border-violet-100 hover:border-[#6C3BFF]/40 p-6 shadow-sm hover:shadow-md transition-all flex flex-col gap-4">
+                <div className="flex items-center gap-3.5">
+                  <div
+                    className={`h-12 w-12 rounded-full bg-gradient-to-br ${t.avatarBg} text-white font-bold text-sm flex items-center justify-center shadow-md shrink-0`}
+                    aria-hidden="true"
+                  >
+                    {t.initials}
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-[#0B1026]">{t.name}</div>
+                    <div className="text-xs text-slate-500">{t.role}</div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-0.5 text-amber-400" aria-label="5 out of 5 stars">
+                  {[1, 2, 3, 4, 5].map((s) => (
+                    <Star key={s} className="h-4 w-4 fill-amber-400 text-amber-400" />
+                  ))}
+                </div>
+
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">&ldquo;{t.quote}&rdquo;</p>
+              </div>
+
+              {idx < TESTIMONIALS.length - 1 && (
+                <ArrowRight
+                  aria-hidden="true"
+                  className="hidden md:block absolute -right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-violet-300 z-10 pointer-events-none"
+                />
+              )}
+            </PageReveal>
+          ))}
+        </div>
+      </section>
+
+      {/* SPLIT FAQ SECTION */}
+      <section id="faq" className="py-16 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+          <PageReveal className="lg:col-span-5 space-y-4">
+            <span className="inline-flex items-center px-3 py-1 rounded-full bg-violet-100 text-[#6C3BFF] text-[11px] font-bold uppercase tracking-widest">
+              Frequently Asked Questions
+            </span>
+            <h2 className="text-3xl font-extrabold text-[#0B1026] tracking-tight leading-tight">
+              Got questions? We&apos;ve got answers.
+            </h2>
+            <p className="text-sm text-slate-600">
+              Find quick answers to common questions about our platform.
+            </p>
             <Link
-              href="/voice"
-              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-white text-[#0B1026] hover:bg-slate-100 text-sm font-bold shadow-lg"
+              href="/features"
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white text-xs font-semibold shadow-md shadow-[#6C3BFF]/25"
             >
-              Start Speaking Free <ArrowRight className="h-4 w-4" />
+              View All Features <ArrowRight className="h-3.5 w-3.5" />
             </Link>
-            <Link
-              href="/ai-interview"
-              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-sm font-semibold"
-            >
-              Try AI Interview
-            </Link>
+          </PageReveal>
+
+          <div className="lg:col-span-7 space-y-2.5">
+            {FAQS.map((item, idx) => {
+              const open = openIdx === idx;
+              return (
+                <div key={item.q} className="rounded-2xl bg-white border border-violet-100 overflow-hidden shadow-sm">
+                  <button
+                    type="button"
+                    onClick={() => setOpenIdx(open ? null : idx)}
+                    aria-expanded={open}
+                    className="w-full px-5 py-4 text-left flex items-center justify-between gap-4 text-sm font-semibold text-[#0B1026] hover:bg-violet-50/40 transition-colors"
+                  >
+                    <span>{item.q}</span>
+                    {open ? (
+                      <Minus className="h-4 w-4 text-[#6C3BFF] shrink-0" />
+                    ) : (
+                      <Plus className="h-4 w-4 text-slate-400 shrink-0" />
+                    )}
+                  </button>
+                  {open && (
+                    <div className="px-5 pb-4 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-violet-50 pt-3">
+                      {item.a}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>
 
-      {/* SECTION 16: FOOTER */}
-      <footer className="border-t border-slate-200 bg-white mt-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-2 md:grid-cols-5 gap-8 text-sm">
-          <div className="col-span-2 md:col-span-1 space-y-3">
-            <img src="/flexspeak-logo.png" alt="FlexSpeak AI" className="h-8 w-auto object-contain" />
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Local-first AI English communication coach and mock interview studio.
-            </p>
+      {/* DARK PURPLE WAVE FINAL CTA BANNER */}
+      <section className="py-10 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto">
+        <PageReveal
+          className="relative rounded-3xl overflow-hidden text-white p-8 sm:p-10 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-6"
+          style={{
+            backgroundImage: "url('/dark-wave-banner-bg.png')",
+            backgroundSize: "cover",
+            backgroundPosition: "center",
+          }}
+        >
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[#070B22]/55" />
+          <div className="relative z-10 flex items-center gap-4 text-center sm:text-left">
+            <div className="h-12 w-12 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
+              <Send className="h-5 w-5 text-white" />
+            </div>
+            <div>
+              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Start your journey today!</h2>
+              <p className="text-sm text-slate-200 mt-0.5">Speak better. Achieve more.</p>
+            </div>
           </div>
 
-          <div className="space-y-2.5">
-            <div className="font-bold text-[#0B1026] text-xs uppercase tracking-wider">Product</div>
-            <ul className="space-y-2 text-xs text-slate-600">
-              <li><Link href="/voice" className="hover:text-[#6C3BFF]">AI Voice Coach</Link></li>
-              <li><Link href="/ai-interview" className="hover:text-[#6C3BFF]">AI Interview</Link></li>
-              <li><Link href="/features" className="hover:text-[#6C3BFF]">Features</Link></li>
-              <li><Link href="/pricing" className="hover:text-[#6C3BFF]">Pricing</Link></li>
-            </ul>
-          </div>
+          <Link
+            href="/voice"
+            className="relative z-10 inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white hover:bg-slate-100 text-[#0B1026] text-sm font-bold shadow-lg shrink-0 transition-colors"
+          >
+            Get Started Free <ArrowRight className="h-4 w-4" />
+          </Link>
+        </PageReveal>
+      </section>
 
-          <div className="space-y-2.5">
-            <div className="font-bold text-[#0B1026] text-xs uppercase tracking-wider">Company</div>
-            <ul className="space-y-2 text-xs text-slate-600">
-              <li><Link href="/about" className="hover:text-[#6C3BFF]">About Us</Link></li>
-              <li><Link href="/contact" className="hover:text-[#6C3BFF]">Contact</Link></li>
-              <li><Link href="/about#careers" className="hover:text-[#6C3BFF]">Careers</Link></li>
-            </ul>
-          </div>
+      {/* CLEAN WHITE FOOTER */}
+      <footer className="border-t border-violet-100 bg-white mt-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col md:flex-row items-center justify-between gap-6">
+          <Link href="/" className="flex items-center">
+            <BrandLogo onDark={false} size="sm" />
+          </Link>
 
-          <div className="space-y-2.5">
-            <div className="font-bold text-[#0B1026] text-xs uppercase tracking-wider">Resources</div>
-            <ul className="space-y-2 text-xs text-slate-600">
-              <li><Link href="/#faq" className="hover:text-[#6C3BFF]">Help Center</Link></li>
-              <li><Link href="/features" className="hover:text-[#6C3BFF]">Product Guide</Link></li>
-              <li><Link href="/#faq" className="hover:text-[#6C3BFF]">FAQ</Link></li>
-            </ul>
-          </div>
+          <nav className="flex flex-wrap items-center justify-center gap-6 text-xs font-medium text-slate-600">
+            <Link href="/#home" className="hover:text-[#6C3BFF]">Home</Link>
+            <Link href="/#features" className="hover:text-[#6C3BFF]">Features</Link>
+            <Link href="/#pricing" className="hover:text-[#6C3BFF]">Pricing</Link>
+            <Link href="/#faq" className="hover:text-[#6C3BFF]">FAQ</Link>
+            <Link href="/contact" className="hover:text-[#6C3BFF]">Contact</Link>
+          </nav>
 
-          <div className="space-y-2.5">
-            <div className="font-bold text-[#0B1026] text-xs uppercase tracking-wider">Legal</div>
-            <ul className="space-y-2 text-xs text-slate-600">
-              <li><Link href="/privacy" className="hover:text-[#6C3BFF]">Privacy Policy</Link></li>
-              <li><Link href="/terms" className="hover:text-[#6C3BFF]">Terms and Conditions</Link></li>
-              <li><Link href="/privacy#cookies" className="hover:text-[#6C3BFF]">Cookie Policy</Link></li>
-            </ul>
+          <div className="text-[11px] text-slate-500">
+            © {year} SpeakPro • Code Logic Flex
           </div>
-        </div>
-
-        <div className="border-t border-slate-100 py-5 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-          <span>© {year} FlexSpeak AI.</span>
-          <span>A product by Code Logic Flex.</span>
         </div>
       </footer>
     </>

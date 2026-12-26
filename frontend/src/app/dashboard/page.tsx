@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { motion } from "framer-motion";
 import {
   Activity,
   Award,
@@ -124,11 +125,15 @@ export default function DashboardPage() {
   if (loading && !data) {
     return (
       <div className="space-y-6 animate-pulse">
-        <div className="h-10 w-64 bg-muted rounded-lg" />
+        <div className="h-12 w-72 bg-muted/60 rounded-xl" />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-28 bg-card border border-border rounded-xl" />
+            <div key={i} className="h-32 glass-card rounded-2xl" />
           ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 h-80 glass-card rounded-2xl" />
+          <div className="h-80 glass-card rounded-2xl" />
         </div>
       </div>
     );
@@ -136,7 +141,7 @@ export default function DashboardPage() {
 
   if (error && !data) {
     return (
-      <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-6">
+      <div className="glass-card rounded-2xl border-rose-500/40 bg-rose-500/10 p-6">
         <h2 className="text-lg font-semibold text-rose-400">Backend Connection Needed</h2>
         <p className="text-sm text-muted-foreground mt-1">
           Start the local FastAPI backend on port 8000 to view your analytics. ({error})
@@ -146,28 +151,79 @@ export default function DashboardPage() {
   }
 
   const s = data?.summary;
+  const kpis = [
+    {
+      label: "Today's Speaking",
+      value: `${s?.today_speaking_minutes ?? 0}`,
+      unit: "min",
+      sub: `Goal: ${data?.profile.daily_goal_minutes ?? 30} min • Total: ${s?.total_speaking_minutes ?? 0} min`,
+      icon: Clock,
+      iconColor: "text-[#8B5CF6] dark:text-[#A78BFA]",
+      iconBg: "bg-[#6C3BFF]/15 border-[#8B5CF6]/30",
+    },
+    {
+      label: "Learning Streak",
+      value: `${s?.streak_days ?? 0}`,
+      unit: "days",
+      sub: `${s?.sessions_count ?? 0} total voice/text sessions`,
+      icon: Flame,
+      iconColor: "text-amber-400",
+      iconBg: "bg-amber-500/15 border-amber-500/30",
+    },
+    {
+      label: "Grammar Accuracy",
+      value:
+        s?.grammar_accuracy_pct !== null && s?.grammar_accuracy_pct !== undefined
+          ? `${s.grammar_accuracy_pct}%`
+          : "—",
+      unit: "",
+      sub: s?.avg_wpm ? `Avg Pace: ${s.avg_wpm} WPM` : "Complete a voice turn to measure WPM",
+      icon: Sparkles,
+      iconColor: "text-emerald-500 dark:text-[#29E6B2]",
+      iconBg: "bg-emerald-500/15 border-emerald-500/30",
+    },
+    {
+      label: "Vocabulary Learned",
+      value: `${s?.vocab_learned ?? 0}`,
+      unit: `/ ${s?.vocab_total ?? 0}`,
+      sub: `Fillers tracked (${period}): ${s?.total_fillers ?? 0}`,
+      icon: BookOpen,
+      iconColor: "text-violet-500 dark:text-[#C4B5FD]",
+      iconBg: "bg-violet-500/15 border-violet-500/30",
+    },
+  ];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35 }}
+      className="space-y-6"
+    >
+      {/* Header Banner */}
+      <div className="glass-card rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            Welcome back, {data?.profile.name || "Developer"}
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+            Welcome back, <span className="text-gradient-purple">{data?.profile.name || "Developer"}</span>
           </h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
+          <p className="text-sm text-muted-foreground mt-1">
             100% local English communication coach • Informal CEFR Estimate:{" "}
-            <span className="font-semibold text-indigo-400">{data?.profile.estimated_cefr || "B1"}</span>
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-[#6C3BFF]/20 border border-[#8B5CF6]/35 text-[#6C3BFF] dark:text-[#C4B5FD]">
+              {data?.profile.estimated_cefr || "B1"}
+            </span>
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-border bg-card p-1">
+          <div className="inline-flex rounded-xl border border-border bg-muted/50 p-1 backdrop-blur-md">
             {(["daily", "weekly", "monthly"] as const).map((p) => (
               <button
                 key={p}
                 onClick={() => setPeriod(p)}
-                className={`px-3 py-1 text-xs font-medium rounded-md capitalize transition-colors ${
-                  period === p ? "bg-indigo-500 text-white" : "text-muted-foreground hover:text-foreground"
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg capitalize transition-all ${
+                  period === p
+                    ? "bg-[#6C3BFF] text-white shadow-[0_0_16px_-4px_rgba(124,58,237,0.8)]"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {p}
@@ -177,19 +233,19 @@ export default function DashboardPage() {
 
           <a
             href={`${API_BASE}/api/reports/export?format=csv&period=${period}`}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border bg-card text-xs font-medium hover:bg-muted"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-muted/40 hover:bg-muted text-xs font-medium transition-colors"
           >
             <Download className="h-3.5 w-3.5" /> CSV
           </a>
           <a
             href={`${API_BASE}/api/reports/export?format=pdf&period=${period}`}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border bg-card text-xs font-medium hover:bg-muted"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-muted/40 hover:bg-muted text-xs font-medium transition-colors"
           >
             <Download className="h-3.5 w-3.5" /> PDF
           </a>
           <Link
             href="/voice"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-semibold shadow-sm"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl glow-btn-purple text-xs font-semibold"
           >
             <Mic className="h-3.5 w-3.5" /> Start AI Voice Call
           </Link>
@@ -198,72 +254,42 @@ export default function DashboardPage() {
 
       {/* KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>Today&apos;s Speaking</span>
-            <Clock className="h-4 w-4 text-indigo-400" />
-          </div>
-          <div className="mt-2 text-2xl font-bold">
-            {s?.today_speaking_minutes ?? 0} <span className="text-sm font-normal text-muted-foreground">min</span>
-          </div>
-          <div className="mt-1 text-xs text-muted-foreground">
-            Goal: {data?.profile.daily_goal_minutes ?? 30} min • Total: {s?.total_speaking_minutes ?? 0} min
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>Learning Streak</span>
-            <Flame className="h-4 w-4 text-amber-400" />
-          </div>
-          <div className="mt-2 text-2xl font-bold">
-            {s?.streak_days ?? 0} <span className="text-sm font-normal text-muted-foreground">days</span>
-          </div>
-          <div className="mt-1 text-xs text-muted-foreground">
-            {s?.sessions_count ?? 0} total voice/text sessions
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>Grammar Accuracy</span>
-            <Sparkles className="h-4 w-4 text-emerald-400" />
-          </div>
-          <div className="mt-2 text-2xl font-bold">
-            {s?.grammar_accuracy_pct !== null && s?.grammar_accuracy_pct !== undefined
-              ? `${s.grammar_accuracy_pct}%`
-              : "—"}
-          </div>
-          <div className="mt-1 text-xs text-muted-foreground">
-            {s?.avg_wpm ? `Avg Pace: ${s.avg_wpm} WPM` : "Complete a voice turn to measure WPM"}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>Vocabulary Learned</span>
-            <BookOpen className="h-4 w-4 text-violet-400" />
-          </div>
-          <div className="mt-2 text-2xl font-bold">
-            {s?.vocab_learned ?? 0}{" "}
-            <span className="text-sm font-normal text-muted-foreground">/ {s?.vocab_total ?? 0}</span>
-          </div>
-          <div className="mt-1 text-xs text-muted-foreground">
-            Fillers tracked ({period}): {s?.total_fillers ?? 0}
-          </div>
-        </div>
+        {kpis.map((kpi, idx) => {
+          const Icon = kpi.icon;
+          return (
+            <motion.div
+              key={kpi.label}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, delay: idx * 0.05 }}
+              className="glass-card glass-card-hover rounded-2xl p-5"
+            >
+              <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
+                <span>{kpi.label}</span>
+                <div className={`h-8 w-8 rounded-lg border flex items-center justify-center ${kpi.iconBg}`}>
+                  <Icon className={`h-4 w-4 ${kpi.iconColor}`} />
+                </div>
+              </div>
+              <div className="mt-3 text-3xl font-extrabold tracking-tight">
+                {kpi.value}{" "}
+                {kpi.unit && <span className="text-sm font-medium text-muted-foreground">{kpi.unit}</span>}
+              </div>
+              <div className="mt-1.5 text-xs text-muted-foreground">{kpi.sub}</div>
+            </motion.div>
+          );
+        })}
       </div>
 
       {/* Main Content Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Progress Chart */}
-        <div className="lg:col-span-2 rounded-xl border border-border bg-card p-5">
+        <div className="lg:col-span-2 glass-card rounded-2xl p-5 sm:p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="text-base font-semibold flex items-center gap-2">
-                <TrendingUp className="h-4 w-4 text-indigo-400" /> Speaking & Fluency Activity
+              <h2 className="text-base font-bold flex items-center gap-2">
+                <TrendingUp className="h-4 w-4 text-[#8B5CF6]" /> Speaking &amp; Fluency Activity
               </h2>
-              <p className="text-xs text-muted-foreground">Real recorded speaking minutes over time</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Real recorded speaking minutes over time</p>
             </div>
           </div>
 
@@ -271,39 +297,50 @@ export default function DashboardPage() {
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={data.chart_series}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.15)" />
+                  <defs>
+                    <linearGradient id="dashPurple" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#8B5CF6" stopOpacity={0.45} />
+                      <stop offset="95%" stopColor="#6C3BFF" stopOpacity={0} />
+                    </linearGradient>
+                    <linearGradient id="dashAmber" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#f59e0b" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.16)" />
                   <XAxis dataKey="date" tick={{ fontSize: 11 }} stroke="#94a3b8" />
                   <YAxis tick={{ fontSize: 11 }} stroke="#94a3b8" />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: "#111827",
-                      borderColor: "#1e293b",
-                      borderRadius: "8px",
+                      backgroundColor: "#0B1026",
+                      borderColor: "rgba(139,92,246,0.4)",
+                      borderRadius: "12px",
                       fontSize: "12px",
+                      color: "#f8fafc",
                     }}
                   />
                   <Area
                     type="monotone"
                     dataKey="speaking_minutes"
                     name="Speaking (min)"
-                    stroke="#6366f1"
-                    fill="#6366f1"
-                    fillOpacity={0.2}
+                    stroke="#A78BFA"
+                    strokeWidth={2.5}
+                    fill="url(#dashPurple)"
                   />
                   <Area
                     type="monotone"
                     dataKey="filler_words"
                     name="Filler Words"
                     stroke="#f59e0b"
-                    fill="#f59e0b"
-                    fillOpacity={0.12}
+                    strokeWidth={2}
+                    fill="url(#dashAmber)"
                   />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="h-64 flex flex-col items-center justify-center text-center border border-dashed border-border rounded-lg p-6">
-              <Activity className="h-8 w-8 text-muted-foreground mb-2" />
+            <div className="h-64 flex flex-col items-center justify-center text-center border border-dashed border-border rounded-xl p-6 bg-muted/20">
+              <Activity className="h-8 w-8 text-[#8B5CF6] mb-2" />
               <p className="text-sm font-medium">No speaking activity recorded for this period yet</p>
               <p className="text-xs text-muted-foreground mt-1">
                 Start a voice call or practice session to see real analytics here.
@@ -313,12 +350,12 @@ export default function DashboardPage() {
         </div>
 
         {/* Today's 30-Minute Plan */}
-        <div className="rounded-xl border border-border bg-card p-5">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-semibold flex items-center gap-2">
-              <Award className="h-4 w-4 text-emerald-400" /> Today&apos;s 30-Min Plan
+        <div className="glass-card rounded-2xl p-5 sm:p-6">
+          <div className="flex items-center justify-between mb-3.5">
+            <h2 className="text-base font-bold flex items-center gap-2">
+              <Award className="h-4 w-4 text-[#29E6B2]" /> Today&apos;s 30-Min Plan
             </h2>
-            <Link href="/daily-practice" className="text-xs text-indigo-400 hover:underline">
+            <Link href="/daily-practice" className="text-xs font-semibold text-[#6C3BFF] dark:text-[#C4B5FD] hover:underline">
               Open
             </Link>
           </div>
@@ -327,19 +364,19 @@ export default function DashboardPage() {
               <button
                 key={step.id}
                 onClick={() => toggleStep(step.id)}
-                className="w-full text-left flex items-start gap-3 p-2.5 rounded-lg border border-border hover:bg-muted/50 transition-colors"
+                className="w-full text-left flex items-start gap-3 p-3 rounded-xl border border-border/80 bg-muted/30 hover:bg-muted/60 hover:border-[#8B5CF6]/40 transition-all"
               >
                 {step.completed ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400 mt-0.5 shrink-0" />
+                  <CheckCircle2 className="h-4 w-4 text-[#29E6B2] mt-0.5 shrink-0" />
                 ) : (
                   <Circle className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className={`text-xs font-medium ${step.completed ? "line-through text-muted-foreground" : ""}`}>
+                    <span className={`text-xs font-semibold ${step.completed ? "line-through text-muted-foreground" : ""}`}>
                       {step.title}
                     </span>
-                    <span className="text-[11px] text-muted-foreground">{step.minutes}m</span>
+                    <span className="text-[11px] font-medium text-[#6C3BFF] dark:text-[#C4B5FD]">{step.minutes}m</span>
                   </div>
                   <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-1">{step.description}</p>
                 </div>
@@ -351,20 +388,23 @@ export default function DashboardPage() {
 
       {/* Bottom Grid: Recent Conversations + Common Mistakes */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="rounded-xl border border-border bg-card p-5">
-          <h2 className="text-base font-semibold mb-3">Recent Conversations</h2>
+        <div className="glass-card rounded-2xl p-5 sm:p-6">
+          <h2 className="text-base font-bold mb-3.5">Recent Conversations</h2>
           {data && data.recent_conversations.length > 0 ? (
             <div className="space-y-2.5">
               {data.recent_conversations.map((c) => (
-                <div key={c.id} className="flex items-center justify-between p-3 rounded-lg bg-muted/40 border border-border">
+                <div
+                  key={c.id}
+                  className="flex items-center justify-between p-3.5 rounded-xl bg-muted/30 border border-border/80 hover:border-[#8B5CF6]/35 transition-colors"
+                >
                   <div>
-                    <div className="text-sm font-medium">{c.topic}</div>
-                    <div className="text-xs text-muted-foreground capitalize">
+                    <div className="text-sm font-semibold">{c.topic}</div>
+                    <div className="text-xs text-muted-foreground capitalize mt-0.5">
                       {c.mode} • {c.user_words_count} words • {c.duration_seconds}s
                     </div>
                   </div>
                   {c.avg_wpm > 0 && (
-                    <span className="text-xs font-medium px-2 py-1 rounded bg-indigo-500/15 text-indigo-400">
+                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[#6C3BFF]/20 border border-[#8B5CF6]/35 text-[#6C3BFF] dark:text-[#C4B5FD]">
                       {c.avg_wpm} WPM
                     </span>
                   )}
@@ -372,41 +412,41 @@ export default function DashboardPage() {
               ))}
             </div>
           ) : (
-            <p className="text-xs text-muted-foreground py-6 text-center border border-dashed border-border rounded-lg">
+            <p className="text-xs text-muted-foreground py-8 text-center border border-dashed border-border rounded-xl bg-muted/20">
               No conversations yet. Click &ldquo;Start AI Voice Call&rdquo; to begin!
             </p>
           )}
         </div>
 
-        <div className="rounded-xl border border-border bg-card p-5">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-semibold">Common Mistakes to Review</h2>
-            <Link href="/mistakes" className="text-xs text-indigo-400 hover:underline">
+        <div className="glass-card rounded-2xl p-5 sm:p-6">
+          <div className="flex items-center justify-between mb-3.5">
+            <h2 className="text-base font-bold">Common Mistakes to Review</h2>
+            <Link href="/mistakes" className="text-xs font-semibold text-[#6C3BFF] dark:text-[#C4B5FD] hover:underline">
               View All
             </Link>
           </div>
           {data && data.common_mistakes.length > 0 ? (
             <div className="space-y-2.5">
               {data.common_mistakes.map((m) => (
-                <div key={m.id} className="p-3 rounded-lg bg-muted/40 border border-border space-y-1">
+                <div key={m.id} className="p-3.5 rounded-xl bg-muted/30 border border-border/80 space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] uppercase tracking-wider text-amber-400 font-semibold">
+                    <span className="text-[11px] uppercase tracking-wider text-amber-400 font-bold">
                       {m.category}
                     </span>
-                    <span className="text-[11px] text-muted-foreground">{m.occurrences}x</span>
+                    <span className="text-[11px] text-muted-foreground font-medium">{m.occurrences}x</span>
                   </div>
                   <p className="text-xs text-rose-400 line-through">{m.original}</p>
-                  <p className="text-xs text-emerald-400 font-medium">{m.corrected}</p>
+                  <p className="text-xs text-emerald-500 dark:text-[#29E6B2] font-medium">{m.corrected}</p>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-xs text-muted-foreground py-6 text-center border border-dashed border-border rounded-lg">
+            <p className="text-xs text-muted-foreground py-8 text-center border border-dashed border-border rounded-xl bg-muted/20">
               No grammar mistakes logged yet. Your corrections will appear here automatically.
             </p>
           )}
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }

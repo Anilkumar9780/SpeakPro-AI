@@ -8,7 +8,7 @@ import { MobileFaqFooterSection } from "@/components/marketing/MobileFaqFooterSe
 
 export default function PublicHomePage() {
   return (
-    <div className="min-h-screen bg-[#F8F9FF] text-[#0B1026]">
+    <div className="min-h-screen bg-[#F6F5FF] text-[#0B1026] overflow-x-clip">
       <PublicNavbar />
       <main>
         <HeroAndDemoSection />
