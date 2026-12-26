@@ -1,5 +1,7 @@
 "use client";
 
+import { apiFetch } from "@/lib/api";
+import { Account, logout } from "@/components/AccountForm";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Menu, X } from "lucide-react";
@@ -15,6 +17,17 @@ const NAV_LINKS = [
 
 export function PublicNavbar({ dark = false }: { dark?: boolean }) {
   const [scrolled, setScrolled] = useState(false);
+  const [account, setAccount] = useState<Account>();
+  const [accountError, setAccountError] = useState("");
+  useEffect(() => { apiFetch<Account>("/api/v1/auth/me").then(setAccount).catch(() => {}); }, []);
+  const accountActions = account ? <div className="flex items-center gap-3 text-sm">
+    {account.profile_image ? <img src={account.profile_image} alt={account.full_name} referrerPolicy="no-referrer" className="h-8 w-8 rounded-full" />
+      : <span aria-label={account.full_name} className="rounded-full bg-[#6C3BFF] px-2.5 py-1 text-white">{account.full_name[0]}</span>}
+    <Link href="/dashboard">Go to Dashboard</Link>
+    <button onClick={() => logout().catch(error => setAccountError(error.message))}>Logout</button>
+    {accountError && <span role="alert">{accountError}</span>}
+  </div> : null;
+
   const [mobileOpen, setMobileOpen] = useState(false);
   const [activeSection, setActiveSection] = useState("home");
 
@@ -80,7 +93,7 @@ export function PublicNavbar({ dark = false }: { dark?: boolean }) {
           })}
         </nav>
 
-        <div className="hidden md:flex items-center gap-3 shrink-0">
+        <div className="hidden md:flex items-center gap-3 shrink-0">{accountActions || <>
           <Link
             href="/login"
             className={`px-3.5 py-2 rounded-full text-sm font-medium transition-colors ${
@@ -92,11 +105,11 @@ export function PublicNavbar({ dark = false }: { dark?: boolean }) {
             Log In
           </Link>
           <Link
-            href="/voice"
+            href="/register"
             className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] hover:brightness-105 text-white text-sm font-semibold shadow-md shadow-[#6C3BFF]/25 transition-all"
           >
-            Get Started <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+            Get Started Free <ArrowRight className="h-3.5 w-3.5" />
+          </Link></>}
         </div>
 
         <button
@@ -128,7 +141,7 @@ export function PublicNavbar({ dark = false }: { dark?: boolean }) {
               {item.label}
             </Link>
           ))}
-          <div className="pt-2 border-t border-slate-200/40 flex flex-col gap-2">
+          <div className="pt-2 border-t border-slate-200/40 flex flex-col gap-2">{accountActions || <>
             <Link
               href="/login"
               onClick={() => setMobileOpen(false)}
@@ -137,12 +150,12 @@ export function PublicNavbar({ dark = false }: { dark?: boolean }) {
               Log In
             </Link>
             <Link
-              href="/voice"
+              href="/register"
               onClick={() => setMobileOpen(false)}
               className="w-full text-center py-2.5 rounded-full bg-[#6C3BFF] text-white text-sm font-semibold"
             >
-              Get Started →
-            </Link>
+              Get Started Free
+            </Link></>}
           </div>
         </div>
       )}

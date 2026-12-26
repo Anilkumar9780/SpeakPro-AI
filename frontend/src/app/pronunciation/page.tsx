@@ -1,5 +1,7 @@
 "use client";
 
+import { backendFetch } from "@/lib/api";
+
 import React, { useEffect, useRef, useState } from "react";
 import { Mic, Square, Volume2 } from "lucide-react";
 import { API_BASE, apiFetch } from "@/lib/api";
@@ -79,7 +81,7 @@ export default function PronunciationPage() {
 
   const playReference = async (text: string) => {
     try {
-      const res = await fetch(`${API_BASE}/api/pronunciation/reference-audio`, {
+      const res = await backendFetch(`${API_BASE}/api/pronunciation/reference-audio`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, speed: 0.9 }),

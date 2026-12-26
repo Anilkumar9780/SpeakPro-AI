@@ -31,6 +31,7 @@ from backend.ai.ollama_client import ollama_client
 from backend.analytics.fluency import analyze_fluency
 from backend.core.config import settings
 from backend.database.db import SessionLocal
+from backend.database.account_data import account_id
 from backend.database.models import (
     AppSettingsModel,
     ConversationMessage,
@@ -676,7 +677,7 @@ async def voice_call_ws(websocket: WebSocket) -> None:
                     pcm_bytes = vad_res["utterance"]
                     state["stt_requests"] += 1
                     if state["save_audio"]:
-                        rec_dir = settings.data_dir / "recordings"
+                        rec_dir = settings.data_dir / "recordings" / str(account_id.get())
                         rec_dir.mkdir(parents=True, exist_ok=True)
                         rec_path = rec_dir / f"turn_{int(time.time() * 1000)}.wav"
                         with wave.open(str(rec_path), "wb") as wf:

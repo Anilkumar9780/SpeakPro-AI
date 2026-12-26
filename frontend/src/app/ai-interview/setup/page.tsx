@@ -1,5 +1,7 @@
 "use client";
 
+import { backendFetch } from "@/lib/api";
+
 import React, { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -67,7 +69,7 @@ function SetupWizardContent() {
 
   useEffect(() => {
     if (!existingIdParam) return;
-    fetch(`${API_BASE}/api/v1/interviews/${existingIdParam}`)
+    backendFetch(`${API_BASE}/api/v1/interviews/${existingIdParam}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!d) return;
@@ -126,7 +128,7 @@ function SetupWizardContent() {
         ? `${API_BASE}/api/v1/interviews/${interviewId}`
         : `${API_BASE}/api/v1/interviews`;
       const method = interviewId ? "PATCH" : "POST";
-      const res = await fetch(url, {
+      const res = await backendFetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -166,7 +168,7 @@ function SetupWizardContent() {
       form.append("interview_id", String(id));
       form.append("job_description", jobDescription);
       form.append("resume_file", file);
-      const res = await fetch(`${API_BASE}/api/v1/interviews/resume`, {
+      const res = await backendFetch(`${API_BASE}/api/v1/interviews/resume`, {
         method: "POST",
         body: form,
       });

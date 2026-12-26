@@ -38,3 +38,7 @@ Faster-Whisper (`base.en`) downloads automatically on first transcription into `
 ## Future Improvements
 - Optional phoneme-level forced alignment (e.g. WhisperX / Montreal Forced Aligner) for granular syllable scoring.
 - Pre-bundled Tauri `.msi` installer with embedded Ollama/Whisper sidecar.
+
+## Account authentication
+
+See [Authentication setup](AUTHENTICATION_SETUP.md) for migration, Google Cloud Console, SMTP, and deployment instructions.

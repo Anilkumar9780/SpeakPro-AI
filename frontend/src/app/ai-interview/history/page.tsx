@@ -1,5 +1,7 @@
 "use client";
 
+import { backendFetch } from "@/lib/api";
+
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Clock, Play, Trash2, FileText } from "lucide-react";
@@ -13,7 +15,7 @@ export default function AIInterviewHistoryPage() {
   const loadHistory = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/interviews/history`);
+      const res = await backendFetch(`${API_BASE}/api/v1/interviews/history`);
       if (res.ok) {
         const data = await res.json();
         setInterviews(data.interviews || []);
@@ -28,7 +30,7 @@ export default function AIInterviewHistoryPage() {
   }, []);
 
   const handleDelete = async (id: number) => {
-    const res = await fetch(`${API_BASE}/api/v1/interviews/${id}`, { method: "DELETE" });
+    const res = await backendFetch(`${API_BASE}/api/v1/interviews/${id}`, { method: "DELETE" });
     if (res.ok) {
       setInterviews((prev) => prev.filter((item) => item.id !== id));
     }

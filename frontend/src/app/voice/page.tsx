@@ -1,5 +1,7 @@
 "use client";
 
+import { backendFetch } from "@/lib/api";
+
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Maximize2,
@@ -297,7 +299,7 @@ export default function VoiceCoachPage() {
         res.onchange = () => setMicDiag((d) => ({ ...d, permission: res.state }));
       })
       .catch(() => {});
-    fetch(`${API_BASE}/api/v1/speech/speaker-profile`)
+    backendFetch(`${API_BASE}/api/v1/speech/speaker-profile`)
       .then((r) => (r.ok ? r.json() : null))
       .then((p) => {
         if (p) {
@@ -917,7 +919,7 @@ export default function VoiceCoachPage() {
 
       const form = new FormData();
       form.append("audio", wavBlob, "mic_test.wav");
-      const sttRes = await fetch(`${API_BASE}/api/v1/speech/transcribe`, {
+      const sttRes = await backendFetch(`${API_BASE}/api/v1/speech/transcribe`, {
         method: "POST",
         body: form,
       });
@@ -960,7 +962,7 @@ export default function VoiceCoachPage() {
   const testSpeaker = async () => {
     setSpeakerTestStatus("Playing test audio...");
     try {
-      const res = await fetch(`${API_BASE}/api/tts/speak`, {
+      const res = await backendFetch(`${API_BASE}/api/tts/speak`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: "Speaker test successful. Ready for your English call.", speed: 1.0 }),
@@ -990,7 +992,7 @@ export default function VoiceCoachPage() {
     }
     setPreviewingVoice(true);
     try {
-      const res = await fetch(`${API_BASE}/api/tts/speak`, {
+      const res = await backendFetch(`${API_BASE}/api/tts/speak`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1055,7 +1057,7 @@ export default function VoiceCoachPage() {
       s.getTracks().forEach((t) => t.stop());
       ctx.close().catch(() => {});
 
-      const res = await fetch(`${API_BASE}/api/v1/speech/speaker-profile/enroll`, {
+      const res = await backendFetch(`${API_BASE}/api/v1/speech/speaker-profile/enroll`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1411,7 +1413,7 @@ export default function VoiceCoachPage() {
                 <button
                   type="button"
                   onClick={async () => {
-                    const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/end-feedback`, {
+                    const res = await backendFetch(`${API_BASE}/api/sessions/${sessionId}/end-feedback`, {
                       method: "POST",
                     });
                     if (res.ok) {
@@ -1623,7 +1625,7 @@ export default function VoiceCoachPage() {
                     checked={speakerProfile.enabled}
                     onChange={async (e) => {
                       const enabled = e.target.checked;
-                      const res = await fetch(`${API_BASE}/api/v1/speech/speaker-profile/toggle`, {
+                      const res = await backendFetch(`${API_BASE}/api/v1/speech/speaker-profile/toggle`, {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ enabled }),
@@ -1656,7 +1658,7 @@ export default function VoiceCoachPage() {
                   <button
                     type="button"
                     onClick={async () => {
-                      await fetch(`${API_BASE}/api/v1/speech/speaker-profile`, { method: "DELETE" });
+                      await backendFetch(`${API_BASE}/api/v1/speech/speaker-profile`, { method: "DELETE" });
                       setSpeakerProfile((p) => ({ ...p, enrolled: false, enabled: false, status: "Local voice profile deleted." }));
                     }}
                     className="px-2 py-1 rounded border border-rose-500/40 text-[11px] text-rose-400 hover:bg-rose-500/10"

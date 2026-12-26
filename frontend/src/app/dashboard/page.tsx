@@ -84,6 +84,16 @@ interface DailyPlanStep {
 }
 
 export default function DashboardPage() {
+  const [accountName, setAccountName] = useState("");
+  const [accountAvatar, setAccountAvatar] = useState<string | null>(null);
+  useEffect(() => {
+    apiFetch<{ full_name: string; profile_image?: string | null }>("/api/v1/auth/me")
+      .then((user) => {
+        setAccountName(user.full_name.split(/\s+/)[0]);
+        setAccountAvatar(user.profile_image || null);
+      })
+      .catch(() => {});
+  }, []);
   const [period, setPeriod] = useState<"daily" | "weekly" | "monthly">("weekly");
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [dailySteps, setDailySteps] = useState<DailyPlanStep[]>([]);
@@ -202,16 +212,26 @@ export default function DashboardPage() {
     >
       {/* Header Banner */}
       <div className="glass-card rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-            Welcome back, <span className="text-gradient-purple">{data?.profile.name || "Developer"}</span>
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            100% local English communication coach • Informal CEFR Estimate:{" "}
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-[#6C3BFF]/20 border border-[#8B5CF6]/35 text-[#6C3BFF] dark:text-[#C4B5FD]">
-              {data?.profile.estimated_cefr || "B1"}
-            </span>
-          </p>
+        <div className="flex items-center gap-4">
+          {accountAvatar ? (
+            <img
+              src={accountAvatar}
+              alt={accountName || "Account avatar"}
+              referrerPolicy="no-referrer"
+              className="h-12 w-12 rounded-full object-cover border-2 border-[#8B5CF6]/50 shadow-md shrink-0"
+            />
+          ) : null}
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+              Welcome back, <span className="text-gradient-purple">{accountName || "learner"}!</span>
+            </h1>
+            <p className="text-sm text-muted-foreground mt-1">
+              100% local English communication coach • Informal CEFR Estimate:{" "}
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-[#6C3BFF]/20 border border-[#8B5CF6]/35 text-[#6C3BFF] dark:text-[#C4B5FD]">
+                {data?.profile.estimated_cefr || "B1"}
+              </span>
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

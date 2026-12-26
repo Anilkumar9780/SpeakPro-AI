@@ -85,3 +85,7 @@ temp/
 
 # TypeScript
 *.tsbuildinfo
+# Account details and development mail
+data/accounts/
+data/dev-mail/
+data/.jwt_secret

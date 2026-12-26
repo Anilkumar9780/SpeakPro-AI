@@ -1,5 +1,7 @@
 "use client";
 
+import { backendFetch } from "@/lib/api";
+
 import React, { useCallback, useEffect, useState } from "react";
 import { Bookmark, Check, Plus, Volume2 } from "lucide-react";
 import { API_BASE, apiFetch } from "@/lib/api";
@@ -44,7 +46,7 @@ export default function VocabularyPage() {
   }, [loadVocab]);
 
   const speakWord = async (text: string) => {
-    const res = await fetch(`${API_BASE}/api/tts/speak`, {
+    const res = await backendFetch(`${API_BASE}/api/tts/speak`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text, speed: 0.95 }),

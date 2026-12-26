@@ -1,5 +1,7 @@
 "use client";
 
+import { backendFetch } from "@/lib/api";
+
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -34,7 +36,7 @@ export default function AIInterviewLandingPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/v1/interviews/history`)
+    backendFetch(`${API_BASE}/api/v1/interviews/history`)
       .then((r) => (r.ok ? r.json() : null))
       .then((res) => {
         if (res && Array.isArray(res.interviews)) setData(res);

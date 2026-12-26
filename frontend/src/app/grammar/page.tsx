@@ -1,5 +1,7 @@
 "use client";
 
+import { backendFetch } from "@/lib/api";
+
 import React, { useState } from "react";
 import { Sparkles, Volume2 } from "lucide-react";
 import { AccessibleDiff, DiffToken } from "@/components/AccessibleDiff";
@@ -44,7 +46,7 @@ export default function GrammarPage() {
 
   const playCorrected = async (text: string) => {
     try {
-      const res = await fetch(`${API_BASE}/api/tts/speak`, {
+      const res = await backendFetch(`${API_BASE}/api/tts/speak`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, speed: 0.95 }),

@@ -1,5 +1,7 @@
 "use client";
 
+import { backendFetch } from "@/lib/api";
+
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -103,7 +105,7 @@ export default function LiveAIInterviewRoom() {
       const now = Date.now();
       if (now - lastFocusEventRef.current < 800) return;
       lastFocusEventRef.current = now;
-      await fetch(`${API_BASE}/api/v1/interviews/${interviewId}/events`, {
+      await backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/events`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ event_type: eventType, detail, counts_as_interruption: countsAsInterruption }),
@@ -315,7 +317,7 @@ export default function LiveAIInterviewRoom() {
       setNeedsFullscreenEntry(true);
     }
 
-    fetch(`${API_BASE}/api/v1/interviews/${interviewId}`)
+    backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data: AIInterviewItem | null) => {
         if (!mounted) return;
@@ -508,7 +510,7 @@ export default function LiveAIInterviewRoom() {
 
   const handleEndInterview = async () => {
     await cleanupAllMedia();
-    await fetch(`${API_BASE}/api/v1/interviews/${interviewId}/complete`, { method: "POST" });
+    await backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/complete`, { method: "POST" });
     router.push(`/ai-interview/result/${interviewId}`);
   };
 
@@ -534,7 +536,7 @@ export default function LiveAIInterviewRoom() {
   const openCodingChallenge = async () => {
     setCodingOpen(true);
     if (!challenge) {
-      const res = await fetch(`${API_BASE}/api/v1/interviews/${interviewId}/coding/generate?language=${codingLang}`, {
+      const res = await backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/coding/generate?language=${codingLang}`, {
         method: "POST",
       });
       if (res.ok) {
@@ -548,7 +550,7 @@ export default function LiveAIInterviewRoom() {
   const submitCode = async () => {
     setSubmittingCode(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/interviews/${interviewId}/coding/submit`, {
+      const res = await backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/coding/submit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code: codeValue, language: codingLang }),

@@ -14,6 +14,7 @@ import {
   History,
   LayoutDashboard,
   Menu,
+  LogOut,
   MessageSquare,
   Mic,
   Moon,
@@ -25,6 +26,8 @@ import {
   X,
 } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
+import { apiFetch } from "@/lib/api";
+import { Account, logout } from "@/components/AccountForm";
 import { BrandLogo } from "@/components/BrandLogo";
 
 const NAV_ITEMS = [
@@ -52,21 +55,46 @@ const PUBLIC_ROUTES = new Set([
   "/contact",
   "/login",
   "/register",
+  "/forgot-password",
+  "/reset-password",
+  "/verify-email",
+  "/auth/callback",
   "/privacy",
   "/terms",
 ]);
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const [account, setAccount] = useState<Account>();
+  const [authorizedPath, setAuthorizedPath] = useState("");
+  const [authError, setAuthError] = useState("");
+  useEffect(() => {
+    if (PUBLIC_ROUTES.has(pathname)) return;
+    let active = true;
+    setAuthError("");
+    apiFetch<Account>("/api/v1/auth/me").then(user => {
+      if (active) {
+        setAccount(user);
+        setAuthorizedPath(pathname);
+      }
+    }).catch(error => {
+      if (!active) return;
+      if (error.status === 401) {
+        location.replace("/login?next=" + encodeURIComponent(location.pathname + location.search));
+      } else setAuthError(error.message);
+    });
+    return () => { active = false; };
+  }, [pathname]);
+
   const [mobileOpen, setMobileOpen] = useState(false);
   const { theme, toggleTheme, loadBootstrap, backendConnected, ollamaConnected } = useAppStore();
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
-    if (!PUBLIC_ROUTES.has(pathname)) {
+    if (authorizedPath === pathname) {
       loadBootstrap();
     }
-  }, [loadBootstrap, pathname, theme]);
+  }, [loadBootstrap, pathname, theme, authorizedPath]);
 
   if (PUBLIC_ROUTES.has(pathname)) {
     return (
@@ -74,6 +102,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {children}
       </div>
     );
+  }
+
+  if (authorizedPath !== pathname || !account) {
+    return <main className="p-8" role="status">{authError || "Checking your session..."}</main>;
   }
 
   const currentNav =
@@ -133,6 +165,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             title="SpeakPro Home"
           >
             <BrandLogo size="md" />
+            <details className="ml-2 min-w-0 text-sm">
+              <summary className="cursor-pointer truncate">{account.profile_image && <img src={account.profile_image} alt="" referrerPolicy="no-referrer" className="mr-2 inline h-7 w-7 rounded-full" />}{account.full_name}</summary>
+              <p className="break-all">{account.email}</p>
+              <Link className="block" href="/profile">Profile</Link>
+              <Link className="block" href="/settings/security">Security</Link>
+              <button onClick={() => logout().catch(error => setAuthError(error.message))}>Logout</button>
+              {authError && <p role="alert">{authError}</p>}
+            </details>
           </Link>
         </div>
 
@@ -266,6 +306,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               title={theme === "dark" ? "Switch to Light" : "Switch to Dark"}
             >
               {theme === "dark" ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-indigo-600" />}
+            </button>
+            <Link
+              href="/profile"
+              className="hidden sm:flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full border border-border bg-muted/40 hover:bg-muted transition-colors"
+              title={account.email}
+            >
+              {account.profile_image ? (
+                <img
+                  src={account.profile_image}
+                  alt={account.full_name}
+                  referrerPolicy="no-referrer"
+                  className="h-7 w-7 rounded-full object-cover border border-[#8B5CF6]/40"
+                />
+              ) : (
+                <span className="h-7 w-7 rounded-full bg-gradient-to-br from-[#6C3BFF] to-[#8B5CF6] text-white text-xs font-bold flex items-center justify-center">
+                  {(account.full_name || account.email || "U").slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <span className="text-xs font-semibold max-w-[120px] truncate">{account.full_name}</span>
+            </Link>
+            <button
+              onClick={() => logout().catch(() => {})}
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-border bg-muted/40 hover:bg-rose-500/15 hover:border-rose-500/40 hover:text-rose-400 text-xs font-medium transition-colors"
+              aria-label="Log out"
+              title="Log out"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Logout</span>
             </button>
             <button
               onClick={() => setMobileOpen(!mobileOpen)}

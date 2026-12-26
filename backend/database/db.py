@@ -25,7 +25,13 @@ def _set_sqlite_pragma(dbapi_connection, _connection_record) -> None:
     cursor.close()
 
 
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+AccountDirectorySession = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+
+
+def SessionLocal() -> Session:
+    from backend.database.account_data import account_id, account_session
+    user_id = account_id.get()
+    return AccountDirectorySession() if user_id is None else account_session(user_id)
 
 
 class Base(DeclarativeBase):
@@ -44,6 +50,8 @@ def init_db() -> None:
     from backend.database import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    from backend.database.accounts import metadata
+    metadata.create_all(bind=engine)
     _run_sqlite_migrations()
 
 

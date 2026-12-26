@@ -1,5 +1,7 @@
 "use client";
 
+import { backendFetch } from "@/lib/api";
+
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -52,16 +54,16 @@ function DeviceCheckContent() {
 
   useEffect(() => {
     if (!interviewId) return;
-    fetch(`${API_BASE}/api/v1/interviews/${interviewId}`)
+    backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d) setInterview(d);
       })
       .catch(() => {});
 
-    void fetch(`${API_BASE}/api/v1/interviews/${interviewId}/warmup`, { method: "POST" })
+    void backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/warmup`, { method: "POST" })
       .catch(console.error);
-    fetch(`${API_BASE}/api/v1/health`)
+    backendFetch(`${API_BASE}/api/v1/health`)
       .then((r) => (r.ok ? r.json() : null))
       .then((h) => {
         if (h) {
@@ -74,7 +76,7 @@ function DeviceCheckContent() {
       .catch(() => {});
 
     // Pre-generate personalized opening question audio & warm up models during device check
-    fetch(`${API_BASE}/api/v1/interviews/${interviewId}/prepare`, { method: "POST" }).catch(() => {});
+    backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/prepare`, { method: "POST" }).catch(() => {});
   }, [interviewId]);
 
   const stopLocalPreview = useCallback(() => {
@@ -189,7 +191,7 @@ function DeviceCheckContent() {
   const testSpeaker = async () => {
     setSpeakerStatus("Playing test chime...");
     try {
-      const res = await fetch(`${API_BASE}/api/tts/speak`, {
+      const res = await backendFetch(`${API_BASE}/api/tts/speak`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: "Audio check complete. Good luck with your interview.", speed: 1.0 }),
@@ -233,7 +235,7 @@ function DeviceCheckContent() {
       }
     }
     try {
-      const response = await fetch(`${API_BASE}/api/v1/interviews/${interviewId}/start`, { method: "POST" });
+      const response = await backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/start`, { method: "POST" });
       if (!response.ok) throw new Error(`Interview start failed (HTTP ${response.status})`);
     } catch (err) {
       interviewMediaBridge.playbackContext = null;

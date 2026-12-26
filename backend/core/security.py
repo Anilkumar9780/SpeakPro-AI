@@ -149,6 +149,10 @@ def require_local_or_authenticated(request: Request, db: Session = Depends(get_d
                 raise HTTPException(status_code=401, detail="Device access has been revoked")
         return payload
 
+    from backend.database.account_data import account_id
+    if account_id.get() is not None:
+        return {"sub": str(account_id.get()), "kind": "account"}
+
     if is_local_request(request):
         return {"sub": "local_user", "kind": "local"}
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { backendFetch } from "@/lib/api";
+
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -20,7 +22,7 @@ export default function AIInterviewResultPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/v1/interviews/${params.id}/report`)
+    backendFetch(`${API_BASE}/api/v1/interviews/${params.id}/report`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d) setPayload(d);

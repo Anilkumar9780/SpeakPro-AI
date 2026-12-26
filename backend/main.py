@@ -9,6 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.ai_interview_routes import ai_interview_router, ai_interview_ws_router
 from backend.api.routes import router
+from backend.api.account_routes import router as account_router, ORIGINS
+from backend.core.account_boundary import AccountBoundary
 from backend.api.v1_routes import v1_router
 from backend.api.voice_ws import voice_call_ws, ws_router
 from backend.core.config import settings
@@ -33,19 +35,16 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Restrict CORS to local frontend origins only
+app.add_middleware(AccountBoundary)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        settings.frontend_origin,
-    ],
+    allow_origins=sorted(ORIGINS),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+app.include_router(account_router)
 app.include_router(router)
 app.include_router(v1_router)
 app.include_router(ai_interview_router)
