@@ -46,10 +46,15 @@ export function BrandLogo({ onDark, size = "md", className = "" }: BrandLogoProp
         <rect x="52" y="25" width="8" height="14" rx="4" fill="url(#speakproWave)" />
       </svg>
 
-      <span className={`${s.text} font-extrabold tracking-tight leading-none`}>
-        <span className={speakColor}>Speak</span>
-        <span className="bg-gradient-to-r from-[#8B5CF6] to-[#5B2EFF] bg-clip-text text-transparent">
-          Pro
+      <span className={`${s.text} font-extrabold tracking-tight leading-none inline-flex items-center gap-1.5`}>
+        <span>
+          <span className={speakColor}>Speak</span>
+          <span className="bg-gradient-to-r from-[#8B5CF6] to-[#5B2EFF] bg-clip-text text-transparent">
+            Pro
+          </span>
+        </span>
+        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold tracking-wider uppercase bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white leading-none shadow-sm">
+          AI
         </span>
       </span>
     </span>

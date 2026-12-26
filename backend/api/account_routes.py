@@ -33,6 +33,7 @@ from backend.services.email_service import (
 )
 
 load_dotenv(ROOT_DIR / ".env")
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1")
 COOKIE = "flexspeak_session"
@@ -125,24 +126,28 @@ def send_link(db, user, table, path, minutes, resend=False):
     db.execute(table.insert().values(user_id=user["id"], token_hash=digest(token),
                                     expires_at=now() + timedelta(minutes=minutes)))
     db.commit()
+    kind = "verification" if table is verifications else "password_reset"
+    logger.info("auth_email: stage=token_persisted kind=%s user_id=%s expires_min=%s", kind, user["id"], minutes)
     action_url = f"{FRONTEND}/{path}#token={token}"
     full_name = user.get("full_name") or user["email"]
     if table is verifications:
-        send_verification_email(user["email"], full_name, action_url, resend=resend)
+        result = send_verification_email(user["email"], full_name, action_url, resend=resend)
     else:
-        send_password_reset_email(user["email"], full_name, action_url)
+        result = send_password_reset_email(user["email"], full_name, action_url)
+    logger.info("auth_email: stage=smtp_done kind=%s user_id=%s status=%s", kind, user["id"], result.get("status"))
 
 def deliver(db, user, table, path, minutes, resend=False):
     try:
         send_link(db, user, table, path, minutes, resend=resend)
     except (OSError, RuntimeError, smtplib.SMTPException) as exc:
-        logging.error("Account email delivery failed (%s)", type(exc).__name__)
+        logger.error("auth_email: stage=failed user_id=%s error_type=%s", user.get("id"), type(exc).__name__)
 
 def deliver_notice(fn, *args):
     try:
-        fn(*args)
+        result = fn(*args)
+        logger.info("auth_email: stage=notice_sent template=%s status=%s", fn.__name__, result.get("status"))
     except (OSError, RuntimeError, smtplib.SMTPException) as exc:
-        logging.error("Account notification email failed (%s)", type(exc).__name__)
+        logger.error("auth_email: stage=notice_failed template=%s error_type=%s", fn.__name__, type(exc).__name__)
 
 def consume(db, table, token):
     user_id = db.execute(update(table).where(table.c.token_hash == digest(token),
@@ -164,7 +169,9 @@ def register(payload: Register, request: Request, db=Depends(database)):
         db.commit()
     except IntegrityError:
         db.rollback()
+        logger.info("register: stage=skipped reason=duplicate_email")
     else:
+        logger.info("register: stage=user_created user_id=%s", user_id)
         deliver(db, {"id": user_id, "email": payload.email.lower(), "full_name": payload.full_name.strip()},
                 verifications, "verify-email", 1440, resend=False)
     return {"message": "If registration is available for that address, check your email for a verification link."}
@@ -215,11 +222,26 @@ def logout_all(response: Response, user=Depends(required), db=Depends(database))
 @router.post("/auth/resend-verification")
 def email_link(payload: Email, request: Request, db=Depends(database)):
     throttle(request, "email")
+    is_forgot = request.url.path.endswith("forgot-password")
+    action = "forgot_password" if is_forgot else "resend_verification"
     user = find_email(db, payload.email)
-    if user and user["account_status"] == "active":
-        if request.url.path.endswith("forgot-password") and user["email_verified"] and user["password_hash"]:
+    if not user:
+        logger.info("%s: stage=skipped reason=user_not_found", action)
+    elif user["account_status"] != "active":
+        logger.info("%s: stage=skipped reason=account_inactive user_id=%s", action, user["id"])
+    elif is_forgot:
+        if not user["email_verified"]:
+            logger.info("forgot_password: stage=skipped reason=email_unverified user_id=%s", user["id"])
+        elif not user["password_hash"]:
+            logger.info("forgot_password: stage=skipped reason=oauth_only_no_password user_id=%s", user["id"])
+        else:
+            logger.info("forgot_password: stage=eligible user_id=%s", user["id"])
             deliver(db, user, resets, "reset-password", 30)
-        elif request.url.path.endswith("resend-verification") and not user["email_verified"]:
+    else:
+        if user["email_verified"]:
+            logger.info("resend_verification: stage=skipped reason=already_verified user_id=%s", user["id"])
+        else:
+            logger.info("resend_verification: stage=eligible user_id=%s", user["id"])
             deliver(db, user, verifications, "verify-email", 1440, resend=True)
     return {"message": "If your account is eligible, check your email for a link."}
 
