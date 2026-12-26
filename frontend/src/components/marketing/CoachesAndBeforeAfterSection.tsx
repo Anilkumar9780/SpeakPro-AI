@@ -91,11 +91,11 @@ export function CoachesAndBeforeAfterSection() {
           </div>
 
           {/* Right: Friendly Person Illustration ("You've got this!") flush on divider */}
-          <PageReveal delay={0.12} className="lg:col-span-3 flex justify-center lg:justify-end self-end">
+          <PageReveal delay={0.12} className="lg:col-span-3 flex justify-center lg:justify-end self-end mr-[-20px]">
             <img
               src="/coach-person.png"
               alt="Smiling learner giving a thumbs up with a You've got this message"
-              className="w-64 sm:w-72 lg:w-[320px] max-w-none h-auto object-contain select-none drop-shadow-[0_12px_24px_rgba(108,59,255,0.14)]"
+              className="w-[200px] sm:w-72 lg:w-[320px] max-w-none h-auto object-contain select-none drop-shadow-[0_12px_24px_rgba(108,59,255,0.14)]"
             />
           </PageReveal>
         </div>
@@ -104,15 +104,12 @@ export function CoachesAndBeforeAfterSection() {
       {/* SITUATIONS ROW */}
       <section className="pt-8 pb-16 md:pb-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-8 border-t border-violet-100/70">
         <PageReveal className="text-center max-w-2xl mx-auto space-y-2">
-          <span className="inline-flex items-center px-3 py-1 rounded-full bg-violet-100/80 text-[#6C3BFF] text-[11px] font-bold uppercase tracking-widest">
+          <span className="flex items-center w-[300px] mx-auto justify-center px-3 py-1 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white text-[11px] font-bold uppercase tracking-widest">
             Built For Every Scenario
           </span>
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-[#7e808a] tracking-tight">
+          <h2 className="flex items-center justify-center text-3xl sm:text-4xl font-extrabold text-[#0B1026] tracking-tight">
             A speaking partner for every situation.
           </h2>
-          <p className="text-xs sm:text-sm text-slate-600">
-            Practice realistic conversations for work, interviews, travel, and everyday life.
-          </p>
         </PageReveal>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 relative">
@@ -125,13 +122,12 @@ export function CoachesAndBeforeAfterSection() {
                 <div className={`h-11 w-11 rounded-xl flex items-center justify-center ${bg}`}>
                   <Icon className="h-5 w-5" />
                 </div>
-                <div className="text-sm font-bold text-[#0B1026]">{title}</div>
-                <div className="text-[11px] text-slate-500">{desc}</div>
+                <div className="text-[15px] font-bold text-[#0B1026]">{title}</div>
               </Link>
               {idx < SITUATIONS.length - 1 && (
                 <ArrowRight
                   aria-hidden="true"
-                  className="hidden lg:block absolute -right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-violet-300 z-10 pointer-events-none"
+                  className="hidden font-bold  md:block absolute -right-4 top-1/2 -translate-y-1/2 h-6 w-6 text-violet-400 z-10"
                 />
               )}
             </PageReveal>
