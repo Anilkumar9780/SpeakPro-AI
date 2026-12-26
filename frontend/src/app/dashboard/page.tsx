@@ -208,11 +208,11 @@ export default function DashboardPage() {
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35 }}
-      className="space-y-6"
+      className="space-y-3"
     >
       {/* Header Banner */}
-      <div className="glass-card rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div className="flex items-center gap-4">
+      <div className="glass-card rounded-2xl p-2 sm:p-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+        <div className="flex items-center gap-2">
           {accountAvatar ? (
             <img
               src={accountAvatar}
@@ -222,7 +222,7 @@ export default function DashboardPage() {
             />
           ) : null}
           <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+            <h1 className="text-xl sm:text-xl font-extrabold tracking-tight">
               Welcome back, <span className="text-gradient-purple">{accountName || "learner"}!</span>
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
@@ -241,8 +241,8 @@ export default function DashboardPage() {
                 key={p}
                 onClick={() => setPeriod(p)}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-lg capitalize transition-all ${period === p
-                    ? "bg-[#6C3BFF] text-white shadow-[0_0_16px_-4px_rgba(124,58,237,0.8)]"
-                    : "text-muted-foreground hover:text-foreground"
+                  ? "bg-[#6C3BFF] text-white shadow-[0_0_16px_-4px_rgba(124,58,237,0.8)]"
+                  : "text-muted-foreground hover:text-foreground"
                   }`}
               >
                 {p}
@@ -289,21 +289,21 @@ export default function DashboardPage() {
                   <Icon className={`h-4 w-4 ${kpi.iconColor}`} />
                 </div>
               </div>
-              <div className="mt-3 text-3xl font-extrabold tracking-tight">
+              <div className="mt-0 text-3xl font-extrabold tracking-tight">
                 {kpi.value}{" "}
                 {kpi.unit && <span className="text-sm font-medium text-muted-foreground">{kpi.unit}</span>}
               </div>
-              <div className="mt-1.5 text-xs text-muted-foreground">{kpi.sub}</div>
+              <div className="mt-1 text-xs text-muted-foreground">{kpi.sub}</div>
             </motion.div>
           );
         })}
       </div>
 
       {/* Main Content Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
         {/* Progress Chart */}
-        <div className="lg:col-span-2 glass-card rounded-2xl p-5 sm:p-6">
-          <div className="flex items-center justify-between mb-4">
+        <div className="lg:col-span-2 glass-card rounded-2xl p-3 sm:p-3">
+          <div className="flex items-center justify-between mb-[70px]">
             <div>
               <h2 className="text-base font-bold flex items-center gap-2">
                 <TrendingUp className="h-4 w-4 text-[#8B5CF6]" /> Speaking &amp; Fluency Activity

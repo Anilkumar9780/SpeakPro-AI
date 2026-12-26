@@ -1,24 +1,19 @@
 "use client";
 
-import { backendFetch } from "@/lib/api";
-
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
+  ChevronDown,
   Maximize2,
   Mic,
   MicOff,
   Minimize2,
-  Pause,
   Phone,
   PhoneOff,
-  Play,
-  Send,
-  Sparkles,
   Volume2,
-  Wifi,
+  X,
 } from "lucide-react";
-import { AccessibleDiff, DiffToken } from "@/components/AccessibleDiff";
-import { API_BASE, WS_BASE } from "@/lib/api";
+import { WS_BASE } from "@/lib/api";
 import { audioSessionManager } from "@/lib/audioSessionManager";
 import { useAppStore } from "@/store/useAppStore";
 
@@ -37,217 +32,116 @@ type CallState =
   | "error"
   | "ended";
 
-interface GrammarFeedback {
-  has_errors: boolean;
-  original: string;
-  corrected: string;
-  professional: string;
-  explanation_en: string;
-  explanation_hi: string;
-  diff_tokens?: DiffToken[];
+type CorrectionMode = "conversation" | "instant" | "strict";
+
+interface CallPreferences {
+  mode: string;
+  topic: string;
+  correctionMode: CorrectionMode;
+  aiVoice: string;
+  showHindi: boolean;
+  speakingSpeed: number;
+  silenceMs: number;
 }
 
-interface TranscriptEntry {
-  role: "user" | "assistant";
-  text: string;
-  grammar?: GrammarFeedback | null;
-}
+const PREFS_STORAGE_KEY = "speakpro_voice_call_prefs";
 
-interface QueuedAudioChunk {
-  turnId: number;
-  audioBase64: string;
-}
+const CONVERSATION_STYLES = [
+  { value: "friendly", label: "Friendly Conversation" },
+  { value: "professional", label: "Professional Conversation" },
+  { value: "interview", label: "Job Interview Practice" },
+  { value: "teacher", label: "English Teacher" },
+  { value: "random", label: "Random Topic" },
+];
 
-interface MicDiagnostics {
-  deviceLabel: string;
-  permission: string;
-  streamActive: boolean;
-  trackEnabled: boolean;
-  trackMuted: boolean;
-  trackReadyState: string;
-  audioCtxState: string;
-  inputSampleRate: number;
-  outputSampleRate: number;
-  rawRms: number;
-  peak: number;
-  dbfs: number;
-  workletFrames: number;
-  pcmFrames: number;
-  wsFramesSent: number;
-  backendFrames: number;
-  backendRms: number;
-  noiseFloor: number;
-  vadProb: number;
-  vadThreshold: number;
-  speechDetected: boolean;
-  speechDurationMs: number;
-  rejectedNoiseFrames: number;
-  rejectedEchoFrames: number;
-  echoProtected: boolean;
-  activeTtsGenerations: number;
-  cancelledGenerations: number;
-  speakerVerification: string;
-  appliedAec: boolean;
-  appliedNs: boolean;
-  appliedAgc: boolean;
-  sttRequests: number;
-  lastTranscript: string;
-  lastAudioError: string;
-}
+const COACHING_MODES: Array<{ value: CorrectionMode; label: string }> = [
+  { value: "conversation", label: "Natural Conversation" },
+  { value: "instant", label: "Instant Correction" },
+  { value: "strict", label: "Personal Teacher" },
+];
 
-function encodePcm16ToWav(pcm16Chunks: ArrayBuffer[], sampleRate = 16000): Blob {
-  const totalBytes = pcm16Chunks.reduce((acc, b) => acc + b.byteLength, 0);
-  const buffer = new ArrayBuffer(44 + totalBytes);
-  const view = new DataView(buffer);
-  const writeStr = (off: number, s: string) => {
-    for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
-  };
-  writeStr(0, "RIFF");
-  view.setUint32(4, 36 + totalBytes, true);
-  writeStr(8, "WAVE");
-  writeStr(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeStr(36, "data");
-  view.setUint32(40, totalBytes, true);
-  const out = new Uint8Array(buffer, 44);
-  let offset = 0;
-  for (const chunk of pcm16Chunks) {
-    out.set(new Uint8Array(chunk), offset);
-    offset += chunk.byteLength;
+const AI_VOICES = [
+  { value: "af_heart", label: "Heart (Warm Female)" },
+  { value: "af_bella", label: "Bella" },
+  { value: "af_nicole", label: "Nicole" },
+  { value: "am_adam", label: "Adam" },
+  { value: "am_michael", label: "Michael" },
+];
+
+const TOPIC_SUGGESTIONS = [
+  "Daily Life",
+  "Job Interviews",
+  "Office Meetings",
+  "Travel & Culture",
+  "Technology & Career",
+  "Small Talk & Confidence",
+];
+
+function estimateWavDurationSec(wavBase64: string): number {
+  try {
+    const bin = atob(wavBase64);
+    if (bin.length <= 44) return 0;
+    const view = new DataView(new Uint8Array([...bin].map((c) => c.charCodeAt(0))).buffer);
+    const sampleRate = view.getUint32(24, true) || 24000;
+    const numSamples = Math.floor((bin.length - 44) / 2);
+    return Math.max(0.25, numSamples / sampleRate);
+  } catch {
+    return 1.5;
   }
-  return new Blob([buffer], { type: "audio/wav" });
 }
 
-function concatArrayBuffersToBase64(chunks: ArrayBuffer[]): string {
-  const totalBytes = chunks.reduce((acc, b) => acc + b.byteLength, 0);
-  const merged = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const c of chunks) {
-    merged.set(new Uint8Array(c), offset);
-    offset += c.byteLength;
+function getStatusLabel(callState: CallState, muted: boolean): string {
+  if (muted) return "Muted";
+  switch (callState) {
+    case "connecting":
+    case "initializing":
+    case "reconnecting":
+      return "Connecting...";
+    case "speaking":
+      return "Alex is speaking";
+    case "thinking":
+      return "Thinking...";
+    case "error":
+      return "Connection issue";
+    case "listening":
+    case "connected":
+    case "user_speaking":
+    case "interrupted":
+    default:
+      return "Listening...";
   }
-  let binary = "";
-  for (let i = 0; i < merged.byteLength; i += 8192) {
-    binary += String.fromCharCode(...merged.subarray(i, i + 8192));
-  }
-  return btoa(binary);
 }
 
 export default function VoiceCoachPage() {
   const { settings } = useAppStore();
-  const [callActive, setCallActive] = useState(false);
-  const [muted, setMuted] = useState(false);
-  const [paused, setPaused] = useState(false);
-  const [callState, setCallState] = useState<CallState>("idle");
+
+  // Preferences (loaded from localStorage / app settings)
   const [mode, setMode] = useState("friendly");
   const [topic, setTopic] = useState("Daily Life");
-  const [correctionMode, setCorrectionMode] = useState<"conversation" | "instant" | "strict">("conversation");
+  const [correctionMode, setCorrectionMode] = useState<CorrectionMode>("conversation");
+  const [aiVoice, setAiVoice] = useState("af_heart");
   const [showHindi, setShowHindi] = useState(true);
   const [speakingSpeed, setSpeakingSpeed] = useState(1.0);
-  const [aiVoice, setAiVoice] = useState("af_heart");
   const [silenceMs, setSilenceMs] = useState(900);
-  const [autoGainControl, setAutoGainControl] = useState(true);
-  const [speakerProfile, setSpeakerProfile] = useState<{
-    enrolled: boolean;
-    enabled: boolean;
-    consent: boolean;
-    enrolling: boolean;
-    status: string | null;
-  }>({ enrolled: false, enabled: false, consent: false, enrolling: false, status: null });
+
+  // Modal state
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Call state
+  const [callActive, setCallActive] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [callState, setCallState] = useState<CallState>("idle");
   const [fullScreen, setFullScreen] = useState(false);
   const [durationSec, setDurationSec] = useState(0);
-
-  const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
-  const [speakers, setSpeakers] = useState<MediaDeviceInfo[]>([]);
-  const [selectedMic, setSelectedMic] = useState("default");
-  const [selectedSpeaker, setSelectedSpeaker] = useState("default");
   const [micLevel, setMicLevel] = useState(0);
-  const [micTestStatus, setMicTestStatus] = useState<string | null>(null);
-  const [micTestAudioUrl, setMicTestAudioUrl] = useState<string | null>(null);
-  const [micTestTranscript, setMicTestTranscript] = useState<string | null>(null);
-  const [micTesting, setMicTesting] = useState(false);
-  const [speakerTestStatus, setSpeakerTestStatus] = useState<string | null>(null);
-  const [pttMode, setPttMode] = useState(false);
-  const [pttRecording, setPttRecording] = useState(false);
-  const pttModeRef = useRef(false);
-  const pttRecordingRef = useRef(false);
-  const pttBufferRef = useRef<ArrayBuffer[]>([]);
-  const [micWarning, setMicWarning] = useState<string | null>(null);
-  const [micDiag, setMicDiag] = useState<MicDiagnostics>({
-    deviceLabel: "—",
-    permission: "prompt",
-    streamActive: false,
-    trackEnabled: false,
-    trackMuted: false,
-    trackReadyState: "—",
-    audioCtxState: "—",
-    inputSampleRate: 0,
-    outputSampleRate: 16000,
-    rawRms: 0,
-    peak: 0,
-    dbfs: -100,
-    workletFrames: 0,
-    pcmFrames: 0,
-    wsFramesSent: 0,
-    backendFrames: 0,
-    backendRms: 0,
-    noiseFloor: 0.002,
-    vadProb: 0,
-    vadThreshold: 0.005,
-    speechDetected: false,
-    speechDurationMs: 0,
-    rejectedNoiseFrames: 0,
-    rejectedEchoFrames: 0,
-    echoProtected: false,
-    activeTtsGenerations: 0,
-    cancelledGenerations: 0,
-    speakerVerification: "off",
-    appliedAec: false,
-    appliedNs: false,
-    appliedAgc: false,
-    sttRequests: 0,
-    lastTranscript: "",
-    lastAudioError: "",
-  });
-
-  const [suggestedResponses, setSuggestedResponses] = useState<string[]>([]);
-  const [sessionId, setSessionId] = useState<number | null>(null);
-  const [sessionSummary, setSessionSummary] = useState<string | null>(null);
-  const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
-  const [streamingText, setStreamingText] = useState("");
-  const [latestGrammar, setLatestGrammar] = useState<GrammarFeedback | null>(null);
-  const [latency, setLatency] = useState<{
-    stt_ms?: number;
-    eot_ms?: number;
-    llm_ttft_ms?: number;
-    first_phrase_ms?: number;
-    tts_first_chunk_ms?: number;
-    ttfa_ms?: number;
-    ttfa_from_speech_end_ms?: number;
-    frontend_playback_delay_ms?: number;
-    llm_ms?: number;
-    tts_ms?: number;
-    tok_s?: number;
-  }>({});
-  const [diagOpen, setDiagOpen] = useState(false);
-  const [includeTranscriptExport, setIncludeTranscriptExport] = useState(false);
-  const [diagnostics, setDiagnostics] = useState<{
-    active_llm?: string;
-    active_stt?: string;
-    active_tts?: string;
-    inference_device?: string;
-    conv_state?: { topic: string; subtopic: string; turn_count: number; last_action: string };
-  }>({});
-  const [previewingVoice, setPreviewingVoice] = useState(false);
-  const [textInput, setTextInput] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Synchronized AI speech caption (never shown before playback starts)
+  const [captionText, setCaptionText] = useState("");
+
+  // Internal audio/session refs
   const wsRef = useRef<WebSocket | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -257,21 +151,38 @@ export default function VoiceCoachPage() {
   const analyserRef = useRef<AnalyserNode | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const animFrameRef = useRef<number | null>(null);
-
-  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
-  const audioQueueRef = useRef<QueuedAudioChunk[]>([]);
-  const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
-  const nextPlayTimeRef = useRef<number>(0);
-  const firstChunkRecvMsRef = useRef<{ turnId: number; t9: number } | null>(null);
-  const isPlayingQueueRef = useRef(false);
   const activeTurnIdRef = useRef<number>(0);
   const callActiveRef = useRef(false);
   const startingCallRef = useRef(false);
   const lastFrameSeqRef = useRef<number>(0);
   const intentionalCloseRef = useRef(false);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isPlayingQueueRef = useRef(false);
 
+  // Caption sync refs
+  const pendingCaptionRef = useRef<string>("");
+  const shownWordsCountRef = useRef<number>(0);
+  const captionTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const estimatedAudioEndRef = useRef<number>(0);
+
+  // Load saved preferences once
   useEffect(() => {
+    try {
+      const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<CallPreferences>;
+        if (parsed.mode) setMode(parsed.mode);
+        if (parsed.topic) setTopic(parsed.topic);
+        if (parsed.correctionMode) setCorrectionMode(parsed.correctionMode);
+        if (parsed.aiVoice) setAiVoice(parsed.aiVoice);
+        if (typeof parsed.showHindi === "boolean") setShowHindi(parsed.showHindi);
+        if (typeof parsed.speakingSpeed === "number") setSpeakingSpeed(parsed.speakingSpeed);
+        if (typeof parsed.silenceMs === "number") setSilenceMs(parsed.silenceMs);
+        return;
+      }
+    } catch {
+      // ignore invalid stored prefs
+    }
     if (settings) {
       setShowHindi(settings.show_hindi_explanations ?? true);
       setSpeakingSpeed(settings.ai_speaking_speed ?? 1.0);
@@ -279,195 +190,119 @@ export default function VoiceCoachPage() {
     }
   }, [settings]);
 
-  const refreshDevices = useCallback(() => {
-    navigator.mediaDevices
-      ?.enumerateDevices()
-      .then((devices) => {
-        setMics(devices.filter((d) => d.kind === "audioinput"));
-        setSpeakers(devices.filter((d) => d.kind === "audiooutput"));
-      })
-      .catch(() => {});
-  }, []);
-
+  // Close modal with Escape
   useEffect(() => {
-    refreshDevices();
-    navigator.mediaDevices?.addEventListener("devicechange", refreshDevices);
-    navigator.permissions
-      ?.query({ name: "microphone" as PermissionName })
-      .then((res) => {
-        setMicDiag((d) => ({ ...d, permission: res.state }));
-        res.onchange = () => setMicDiag((d) => ({ ...d, permission: res.state }));
-      })
-      .catch(() => {});
-    backendFetch(`${API_BASE}/api/v1/speech/speaker-profile`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((p) => {
-        if (p) {
-          setSpeakerProfile((prev) => ({
-            ...prev,
-            enrolled: Boolean(p.enrolled),
-            enabled: Boolean(p.enabled),
-            consent: Boolean(p.consent_given),
-          }));
-        }
-      })
-      .catch(() => {});
-    return () => navigator.mediaDevices?.removeEventListener("devicechange", refreshDevices);
-  }, [refreshDevices]);
-
-  useEffect(() => {
-    pttModeRef.current = pttMode;
-  }, [pttMode]);
-
-  useEffect(() => {
-    if (!callActive || !pttMode) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === "Space" && document.activeElement?.tagName !== "INPUT" && !pttRecordingRef.current) {
-        e.preventDefault();
-        pttBufferRef.current = [];
-        pttRecordingRef.current = true;
-        setPttRecording(true);
-      }
+    if (!setupOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSetupOpen(false);
     };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === "Space" && pttRecordingRef.current) {
-        e.preventDefault();
-        pttRecordingRef.current = false;
-        setPttRecording(false);
-        const chunks = pttBufferRef.current.splice(0);
-        if (chunks.length > 0 && wsRef.current?.readyState === WebSocket.OPEN) {
-          wsRef.current.send(
-            JSON.stringify({
-              type: "ptt_utterance",
-              pcm16_base64: concatArrayBuffersToBase64(chunks),
-            })
-          );
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-    };
-  }, [callActive, pttMode]);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [setupOpen]);
 
+  // Call duration timer
   useEffect(() => {
-    if (!callActive || paused) return;
+    if (!callActive) return;
     const timer = setInterval(() => setDurationSec((d) => d + 1), 1000);
     return () => clearInterval(timer);
-  }, [callActive, paused]);
+  }, [callActive]);
 
-  const clearAudioQueue = useCallback(() => {
-    audioQueueRef.current = [];
-    isPlayingQueueRef.current = false;
-    nextPlayTimeRef.current = 0;
-    audioSessionManager.clearPlayback(activeTurnIdRef.current);
-    for (const src of activeSourcesRef.current) {
-      try {
-        src.onended = null;
-        src.stop();
-        src.disconnect();
-      } catch {
-        // ignore already-stopped sources
-      }
+  const stopCaptionProgression = useCallback((clearText = true) => {
+    if (captionTimerRef.current) {
+      clearInterval(captionTimerRef.current);
+      captionTimerRef.current = null;
     }
-    activeSourcesRef.current = [];
-    if (audioPlayerRef.current) {
-      audioPlayerRef.current.onended = null;
-      audioPlayerRef.current.pause();
-      audioPlayerRef.current.src = "";
-      audioPlayerRef.current = null;
-    }
+    pendingCaptionRef.current = "";
+    shownWordsCountRef.current = 0;
+    estimatedAudioEndRef.current = 0;
+    if (clearText) setCaptionText("");
   }, []);
 
-  const scheduleWavOnAudioContext = useCallback(
-    (audioCtx: AudioContext, wavBase64: string, turnId: number): boolean => {
-      try {
-        const bin = atob(wavBase64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        if (bytes.byteLength <= 44) return false;
+  const advanceCaptionsForPlayback = useCallback((chunkDurationSec: number) => {
+    const now = performance.now();
+    estimatedAudioEndRef.current = Math.max(estimatedAudioEndRef.current, now) + chunkDurationSec * 1000;
 
-        const view = new DataView(bytes.buffer);
-        const sampleRate = view.getUint32(24, true) || 24000;
-        const numSamples = Math.floor((bytes.byteLength - 44) / 2);
-        if (numSamples <= 0) return false;
+    if (captionTimerRef.current) return;
 
-        const audioBuffer = audioCtx.createBuffer(1, numSamples, sampleRate);
-        const channel = audioBuffer.getChannelData(0);
-        for (let i = 0; i < numSamples; i++) {
-          channel[i] = view.getInt16(44 + i * 2, true) / 32768.0;
-        }
+    const tick = () => {
+      const fullText = pendingCaptionRef.current.trim();
+      if (!fullText) return;
+      const words = fullText.split(/\s+/);
+      if (shownWordsCountRef.current >= words.length) return;
 
-        const src = audioCtx.createBufferSource();
-        src.buffer = audioBuffer;
-        src.connect(audioCtx.destination);
+      const remainingMs = Math.max(120, estimatedAudioEndRef.current - performance.now());
+      const remainingWords = Math.max(1, words.length - shownWordsCountRef.current);
+      const msPerWord = remainingMs / remainingWords;
 
-        const now = audioCtx.currentTime;
-        const startAt = Math.max(now, nextPlayTimeRef.current);
-        nextPlayTimeRef.current = startAt + audioBuffer.duration;
-        activeSourcesRef.current.push(src);
-        isPlayingQueueRef.current = true;
-
-        src.onended = () => {
-          activeSourcesRef.current = activeSourcesRef.current.filter((s) => s !== src);
-          if (activeSourcesRef.current.length === 0 && audioQueueRef.current.length === 0) {
-            isPlayingQueueRef.current = false;
-            nextPlayTimeRef.current = 0;
-            wsRef.current?.send(
-              JSON.stringify({ type: "ai_playback_ended", turn_id: activeTurnIdRef.current })
-            );
-          }
-        };
-
-        if (firstChunkRecvMsRef.current && firstChunkRecvMsRef.current.turnId === turnId) {
-          const delayMs = Number((performance.now() - firstChunkRecvMsRef.current.t9).toFixed(1));
-          firstChunkRecvMsRef.current = null;
-          setLatency((prev) => ({ ...prev, frontend_playback_delay_ms: delayMs }));
-        }
-
-        src.start(startAt);
-        return true;
-      } catch {
-        return false;
+      // Reveal next word smoothly in sync with audio playback clock
+      if (msPerWord <= 140 || shownWordsCountRef.current === 0) {
+        shownWordsCountRef.current += 1;
+        setCaptionText(words.slice(0, shownWordsCountRef.current).join(" "));
       }
-    },
-    []
-  );
+    };
 
-  const playNextInQueue = useCallback(() => {
-    if (!callActiveRef.current) {
-      clearAudioQueue();
-      return;
-    }
+    tick();
+    captionTimerRef.current = setInterval(() => {
+      const fullText = pendingCaptionRef.current.trim();
+      if (!fullText) return;
+      const words = fullText.split(/\s+/);
+      if (shownWordsCountRef.current < words.length) {
+        shownWordsCountRef.current += 1;
+        setCaptionText(words.slice(0, shownWordsCountRef.current).join(" "));
+      }
+    }, 240);
+  }, []);
 
-    const audioCtx = audioCtxRef.current;
-    if (audioCtx && audioCtx.state !== "closed") {
-      const drained = audioSessionManager.drainToAudioContext(
-        audioCtx,
-        (tid) => {
-          isPlayingQueueRef.current = true;
-          if (firstChunkRecvMsRef.current && firstChunkRecvMsRef.current.turnId === tid) {
-            const delayMs = Number((performance.now() - firstChunkRecvMsRef.current.t9).toFixed(1));
-            firstChunkRecvMsRef.current = null;
-            setLatency((prev) => ({ ...prev, frontend_playback_delay_ms: delayMs }));
+  const clearAudioQueue = useCallback(() => {
+    isPlayingQueueRef.current = false;
+    audioSessionManager.clearPlayback(activeTurnIdRef.current);
+    stopCaptionProgression(true);
+  }, [stopCaptionProgression]);
+
+  const playNextInQueue = useCallback(
+    (chunkDurationSec = 0) => {
+      if (!callActiveRef.current) {
+        clearAudioQueue();
+        return;
+      }
+
+      const audioCtx = audioCtxRef.current;
+      if (audioCtx && audioCtx.state !== "closed") {
+        const drained = audioSessionManager.drainToAudioContext(
+          audioCtx,
+          () => {
+            isPlayingQueueRef.current = true;
+            setCallState("speaking");
+            advanceCaptionsForPlayback(chunkDurationSec || 1.2);
+          },
+          (tid) => {
+            isPlayingQueueRef.current = false;
+            // Ensure full spoken sentence shows cleanly when playback completes
+            if (pendingCaptionRef.current.trim()) {
+              setCaptionText(pendingCaptionRef.current.trim());
+            }
+            if (captionTimerRef.current) {
+              clearInterval(captionTimerRef.current);
+              captionTimerRef.current = null;
+            }
+            setCallState((curr) => (curr === "speaking" ? "listening" : curr));
+            wsRef.current?.send(JSON.stringify({ type: "ai_playback_ended", turn_id: tid }));
           }
-        },
-        (tid) => {
-          isPlayingQueueRef.current = false;
-          wsRef.current?.send(JSON.stringify({ type: "ai_playback_ended", turn_id: tid }));
-        }
-      );
-      if (drained) return;
-    }
+        );
+        if (drained) return;
+      }
 
-    audioSessionManager.playNextHtmlFallback(selectedSpeaker, (tid) => {
-      isPlayingQueueRef.current = false;
-      wsRef.current?.send(JSON.stringify({ type: "ai_playback_ended", turn_id: tid }));
-    });
-  }, [clearAudioQueue, selectedSpeaker]);
+      audioSessionManager.playNextHtmlFallback("default", (tid) => {
+        isPlayingQueueRef.current = false;
+        if (pendingCaptionRef.current.trim()) {
+          setCaptionText(pendingCaptionRef.current.trim());
+        }
+        setCallState((curr) => (curr === "speaking" ? "listening" : curr));
+        wsRef.current?.send(JSON.stringify({ type: "ai_playback_ended", turn_id: tid }));
+      });
+    },
+    [advanceCaptionsForPlayback, clearAudioQueue]
+  );
 
   const drawWaveform = useCallback(() => {
     const canvas = canvasRef.current;
@@ -483,9 +318,23 @@ export default function VoiceCoachPage() {
       if (!callActiveRef.current) return;
       analyser.getByteTimeDomainData(dataArray);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const gradient = ctx.createLinearGradient(0, 0, canvas.width, 0);
+      if (isPlayingQueueRef.current) {
+        gradient.addColorStop(0, "#8B5CF6");
+        gradient.addColorStop(0.5, "#29E6B2");
+        gradient.addColorStop(1, "#6C3BFF");
+      } else {
+        gradient.addColorStop(0, "#6C3BFF");
+        gradient.addColorStop(0.5, "#A78BFA");
+        gradient.addColorStop(1, "#6C3BFF");
+      }
+
       ctx.lineWidth = 2.5;
-      ctx.strokeStyle = isPlayingQueueRef.current ? "#10b981" : "#6366f1";
+      ctx.lineCap = "round";
+      ctx.strokeStyle = gradient;
       ctx.beginPath();
+
       const sliceWidth = canvas.width / bufferLength;
       let x = 0;
       for (let i = 0; i < bufferLength; i++) {
@@ -537,8 +386,11 @@ export default function VoiceCoachPage() {
     cleanupResources();
     setCallActive(false);
     setMuted(false);
-    setPaused(false);
-    setCallState("ended");
+    setFullScreen(false);
+    setDurationSec(0);
+    setErrorMsg(null);
+    setCaptionText("");
+    setCallState("idle");
   }, [cleanupResources]);
 
   useEffect(() => {
@@ -548,25 +400,8 @@ export default function VoiceCoachPage() {
     };
   }, [cleanupResources]);
 
-  useEffect(() => {
-    if (!callActive || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-    wsRef.current.send(
-      JSON.stringify({
-        type: "config",
-        mode,
-        topic,
-        correction_mode: correctionMode,
-        speaking_speed: speakingSpeed,
-        ai_voice: aiVoice,
-        show_hindi: showHindi,
-        silence_ms: silenceMs,
-        auto_greet: false,
-      })
-    );
-  }, [aiVoice, callActive, correctionMode, mode, showHindi, silenceMs, speakingSpeed, topic]);
-
   const connectWebSocket = useCallback(
-    (isReconnect = false) => {
+    (prefs: CallPreferences, isReconnect = false) => {
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) return;
       setCallState(isReconnect ? "reconnecting" : "connecting");
 
@@ -580,13 +415,13 @@ export default function VoiceCoachPage() {
         ws.send(
           JSON.stringify({
             type: "config",
-            mode,
-            topic,
-            correction_mode: correctionMode,
-            speaking_speed: speakingSpeed,
-            ai_voice: aiVoice,
-            show_hindi: showHindi,
-            silence_ms: silenceMs,
+            mode: prefs.mode,
+            topic: prefs.topic,
+            correction_mode: prefs.correctionMode,
+            speaking_speed: prefs.speakingSpeed,
+            ai_voice: prefs.aiVoice,
+            show_hindi: prefs.showHindi,
+            silence_ms: prefs.silenceMs,
             auto_greet: !isReconnect,
           })
         );
@@ -595,22 +430,26 @@ export default function VoiceCoachPage() {
       ws.onmessage = (event) => {
         const msg = JSON.parse(event.data);
         if (msg.type === "config_ack") {
-          if (msg.session_id) setSessionId(msg.session_id);
-          setCallState("connected");
+          setCallState("listening");
         } else if (msg.type === "status") {
-          setCallState(msg.status as CallState);
-        } else if (msg.type === "user_transcript") {
-          setTranscript((prev) => [...prev, { role: "user", text: msg.text }]);
-          setLatency((prev) => ({ ...prev, stt_ms: msg.stt_ms }));
+          const next = msg.status as CallState;
+          if (next === "listening" && !isPlayingQueueRef.current) {
+            setCallState("listening");
+          } else if (next === "thinking" || next === "speaking" || next === "error") {
+            setCallState(next);
+          }
         } else if (msg.type === "ai_token") {
           if (msg.turn_id !== undefined && msg.turn_id < activeTurnIdRef.current) return;
-          if (msg.turn_id !== undefined) activeTurnIdRef.current = msg.turn_id;
-          setStreamingText((prev) => prev + msg.token);
+          if (msg.turn_id !== undefined && msg.turn_id > activeTurnIdRef.current) {
+            activeTurnIdRef.current = msg.turn_id;
+            stopCaptionProgression(true);
+          }
+          // Buffer text internally — captions only reveal once audio playback actually starts!
+          pendingCaptionRef.current += msg.token;
         } else if (msg.type === "barge_in_ack") {
           if (msg.turn_id !== undefined) activeTurnIdRef.current = msg.turn_id;
           clearAudioQueue();
-          setStreamingText("");
-          setCallState("interrupted");
+          setCallState("listening");
         } else if (msg.type === "ai_audio_chunk") {
           if (!callActiveRef.current) return;
           const turnId = Number(msg.turn_id ?? 0);
@@ -621,10 +460,11 @@ export default function VoiceCoachPage() {
             clearAudioQueue();
             activeTurnIdRef.current = turnId;
           }
-          if (msg.seq === 0) {
-            firstChunkRecvMsRef.current = { turnId, t9: performance.now() };
+          if (msg.text && !pendingCaptionRef.current.includes(msg.text)) {
+            pendingCaptionRef.current = `${pendingCaptionRef.current} ${msg.text}`.trim();
           }
           if (msg.audio_base64) {
+            const chunkDur = estimateWavDurationSec(msg.audio_base64);
             const accepted = audioSessionManager.acceptChunk({
               turnId,
               generationId: genId,
@@ -633,66 +473,39 @@ export default function VoiceCoachPage() {
               audioBase64: msg.audio_base64,
             });
             if (accepted) {
-              playNextInQueue();
+              playNextInQueue(chunkDur);
             }
           }
-        } else if (msg.type === "speaker_rejected") {
-          setMicWarning(`Ignored non-enrolled speaker (similarity ${msg.similarity ?? "?"}).`);
-        } else if (msg.type === "vad_telemetry") {
-          setMicDiag((d) => ({
-            ...d,
-            backendFrames: msg.backend_frames ?? d.backendFrames,
-            backendRms: msg.backend_rms ?? d.backendRms,
-            noiseFloor: msg.noise_floor ?? d.noiseFloor,
-            vadProb: msg.vad_prob ?? d.vadProb,
-            vadThreshold: msg.vad_threshold ?? d.vadThreshold,
-            speechDetected: Boolean(msg.speech_detected),
-            speechDurationMs: msg.speech_duration_ms ?? d.speechDurationMs,
-            rejectedNoiseFrames: msg.rejected_noise_frames ?? d.rejectedNoiseFrames,
-            rejectedEchoFrames: msg.rejected_echo_frames ?? d.rejectedEchoFrames,
-            echoProtected: Boolean(msg.echo_protected),
-            activeTtsGenerations: msg.active_tts_generations ?? d.activeTtsGenerations,
-            cancelledGenerations: msg.cancelled_generations ?? d.cancelledGenerations,
-            speakerVerification: msg.speaker_verification ?? d.speakerVerification,
-            sttRequests: msg.stt_requests ?? d.sttRequests,
-            lastTranscript: msg.last_transcript ?? d.lastTranscript,
-          }));
-        } else if (msg.type === "grammar_feedback") {
-          if (msg.grammar) setLatestGrammar(msg.grammar);
-        } else if (msg.type === "topic_update") {
-          if (msg.topic) setTopic(msg.subtopic ? `${msg.topic} • ${msg.subtopic}` : msg.topic);
         } else if (msg.type === "ai_complete") {
           if (msg.turn_id !== undefined && msg.turn_id < activeTurnIdRef.current) return;
-          setStreamingText("");
-          if (msg.session_id) setSessionId(msg.session_id);
-          if (Array.isArray(msg.suggested_responses)) setSuggestedResponses(msg.suggested_responses);
-          setTranscript((prev) => [...prev, { role: "assistant", text: msg.text }]);
-          if (msg.latency) setLatency((prev) => ({ ...msg.latency, frontend_playback_delay_ms: prev.frontend_playback_delay_ms }));
-          if (msg.diagnostics) setDiagnostics(msg.diagnostics);
+          if (msg.text && !pendingCaptionRef.current.trim()) {
+            pendingCaptionRef.current = msg.text;
+          }
         } else if (msg.type === "error") {
-          setErrorMsg(msg.message);
+          setErrorMsg(msg.message || "Unable to continue the call right now.");
           setCallState("error");
         }
       };
 
       ws.onerror = () => {
-        setErrorMsg("Backend WebSocket error. Check if FastAPI is running on port 8000.");
+        setErrorMsg("Could not connect to the voice service. Please try again.");
       };
 
       ws.onclose = () => {
         if (!intentionalCloseRef.current && callActiveRef.current) {
           setCallState("reconnecting");
-          reconnectTimerRef.current = setTimeout(() => connectWebSocket(true), 1500);
+          reconnectTimerRef.current = setTimeout(() => connectWebSocket(prefs, true), 1500);
         }
       };
     },
-    [aiVoice, clearAudioQueue, correctionMode, mode, playNextInQueue, showHindi, silenceMs, speakingSpeed, topic]
+    [clearAudioQueue, playNextInQueue, stopCaptionProgression]
   );
 
-  const startCall = async () => {
+  const startCallWithPrefs = async (prefs: CallPreferences) => {
     if (callActiveRef.current || startingCallRef.current) return;
     startingCallRef.current = true;
     setErrorMsg(null);
+    setCaptionText("");
     intentionalCloseRef.current = false;
     lastFrameSeqRef.current = 0;
 
@@ -704,40 +517,18 @@ export default function VoiceCoachPage() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          deviceId: selectedMic !== "default" ? { exact: selectedMic } : undefined,
           echoCancellation: true,
           noiseSuppression: true,
-          autoGainControl,
+          autoGainControl: true,
           channelCount: 1,
         },
       });
       audioSessionManager.registerMicStream(stream);
       streamRef.current = stream;
-      const track = stream.getAudioTracks()[0];
-      const trackSettings = (track?.getSettings?.() || {}) as MediaTrackSettings & {
-        echoCancellation?: boolean;
-        noiseSuppression?: boolean;
-        autoGainControl?: boolean;
-      };
-      setMicDiag((d) => ({
-        ...d,
-        deviceLabel: track?.label || "Default Microphone",
-        permission: "granted",
-        streamActive: stream.active,
-        trackEnabled: Boolean(track?.enabled),
-        trackMuted: Boolean(track?.muted),
-        trackReadyState: track?.readyState || "unknown",
-        inputSampleRate: Number(trackSettings.sampleRate || 0),
-        appliedAec: Boolean(trackSettings.echoCancellation),
-        appliedNs: Boolean(trackSettings.noiseSuppression),
-        appliedAgc: Boolean(trackSettings.autoGainControl),
-        lastAudioError: "",
-      }));
 
       stream.getAudioTracks().forEach((tr) => {
         tr.onended = () => {
-          setErrorMsg("Microphone disconnected during call.");
-          setMicDiag((d) => ({ ...d, trackReadyState: "ended", streamActive: false, lastAudioError: "Track ended" }));
+          setErrorMsg("Your microphone was disconnected.");
           setCallState("error");
         };
       });
@@ -747,70 +538,33 @@ export default function VoiceCoachPage() {
         await audioCtx.resume();
       }
       audioCtxRef.current = audioCtx;
-      setMicDiag((d) => ({
-        ...d,
-        audioCtxState: audioCtx.state,
-        inputSampleRate: audioCtx.sampleRate,
-      }));
+
       const source = audioCtx.createMediaStreamSource(stream);
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = 1024;
       analyserRef.current = analyser;
       source.connect(analyser);
 
-      // Silent GainNode keeps Chromium's AudioWorklet pull-graph active without mic feedback
       const silentGain = audioCtx.createGain();
       silentGain.gain.value = 0;
       silentGainRef.current = silentGain;
 
-      // Prefer AudioWorklet (20ms 16kHz PCM16 frames off main thread)
       if (audioCtx.audioWorklet) {
         await audioCtx.audioWorklet.addModule("/audio-processor.js");
         const workletNode = new AudioWorkletNode(audioCtx, "flexspeak-audio-processor");
         audioSessionManager.registerWorklet(workletNode);
         workletNodeRef.current = workletNode;
-        let pcmCount = 0;
-        let wsSentCount = 0;
         workletNode.port.onmessage = (e) => {
-          const { frameSeq, pcm16, rawRms, peak, dbfs, workletFrames, inputSampleRate } = e.data as {
+          const { frameSeq, pcm16, rawRms } = e.data as {
             frameSeq: number;
             pcm16: ArrayBuffer;
             rawRms: number;
-            peak: number;
-            dbfs: number;
-            workletFrames: number;
-            inputSampleRate: number;
           };
           if (frameSeq <= lastFrameSeqRef.current) return;
           lastFrameSeqRef.current = frameSeq;
-          pcmCount += 1;
           setMicLevel(Math.min(1, rawRms * 15));
-
-          if (pttModeRef.current) {
-            if (pttRecordingRef.current) {
-              pttBufferRef.current.push(pcm16);
-            }
-          } else if (wsRef.current?.readyState === WebSocket.OPEN) {
+          if (wsRef.current?.readyState === WebSocket.OPEN) {
             wsRef.current.send(pcm16);
-            wsSentCount += 1;
-          }
-
-          if (pcmCount % 5 === 0) {
-            setMicDiag((d) => ({
-              ...d,
-              audioCtxState: audioCtx.state,
-              streamActive: stream.active,
-              trackEnabled: Boolean(track?.enabled),
-              trackMuted: Boolean(track?.muted),
-              trackReadyState: track?.readyState || d.trackReadyState,
-              inputSampleRate,
-              rawRms: Number(rawRms.toFixed(5)),
-              peak: Number(peak.toFixed(5)),
-              dbfs: Number(dbfs.toFixed(1)),
-              workletFrames,
-              pcmFrames: pcmCount,
-              wsFramesSent: wsSentCount,
-            }));
           }
         };
         source.connect(workletNode);
@@ -839,29 +593,15 @@ export default function VoiceCoachPage() {
 
       callActiveRef.current = true;
       setCallActive(true);
-      setMicWarning(null);
       setDurationSec(0);
-      connectWebSocket(false);
-      drawWaveform();
-
-      setTimeout(() => {
-        if (callActiveRef.current) {
-          setMicDiag((curr) => {
-            if (curr.workletFrames === 0) {
-              setMicWarning("AudioWorklet produced 0 frames. Check AudioContext state or browser mic permissions.");
-            } else if (curr.rawRms < 0.0001 && curr.peak < 0.0005) {
-              setMicWarning("Microphone signal is completely flat (0.000 RMS). Check Windows mic mute/input device.");
-            } else {
-              setMicWarning(null);
-            }
-            return curr;
-          });
-        }
-      }, 2000);
+      connectWebSocket(prefs, false);
+      requestAnimationFrame(drawWaveform);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Microphone permission denied";
-      setErrorMsg(`Microphone unavailable: ${msg}`);
-      setMicDiag((d) => ({ ...d, permission: "denied", lastAudioError: msg }));
+      const msg =
+        err instanceof Error && err.name === "NotAllowedError"
+          ? "Microphone permission is required to start a voice call. Please allow microphone access in your browser."
+          : "Unable to access your microphone. Please check your device settings.";
+      setErrorMsg(msg);
       setCallState("error");
       cleanupResources();
     } finally {
@@ -869,237 +609,31 @@ export default function VoiceCoachPage() {
     }
   };
 
-  const testMicrophone = async () => {
-    if (micTesting) return;
-    setMicTesting(true);
-    setMicTestTranscript(null);
-    if (micTestAudioUrl) {
-      URL.revokeObjectURL(micTestAudioUrl);
-      setMicTestAudioUrl(null);
-    }
-    setMicTestStatus("Stage 1/3: Recording 5s via AudioWorklet (speak now)...");
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          deviceId: selectedMic !== "default" ? { exact: selectedMic } : undefined,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
-      const ctx = new AudioContext();
-      if (ctx.state === "suspended") await ctx.resume();
-      await ctx.audioWorklet.addModule("/audio-processor.js");
-      const src = ctx.createMediaStreamSource(s);
-      const node = new AudioWorkletNode(ctx, "flexspeak-audio-processor");
-      const silent = ctx.createGain();
-      silent.gain.value = 0;
-
-      const capturedChunks: ArrayBuffer[] = [];
-      let maxRms = 0;
-      node.port.onmessage = (ev) => {
-        const { pcm16, rawRms } = ev.data as { pcm16: ArrayBuffer; rawRms: number };
-        capturedChunks.push(pcm16);
-        if (rawRms > maxRms) maxRms = rawRms;
-        setMicLevel(Math.min(1, rawRms * 15));
-      };
-      src.connect(node);
-      node.connect(silent);
-      silent.connect(ctx.destination);
-
-      await new Promise((r) => setTimeout(r, 5000));
-      node.disconnect();
-      silent.disconnect();
-      s.getTracks().forEach((t) => t.stop());
-      ctx.close().catch(() => {});
-
-      const wavBlob = encodePcm16ToWav(capturedChunks, 16000);
-      setMicTestAudioUrl(URL.createObjectURL(wavBlob));
-      setMicTestStatus(`Stage 2/3: Captured ${capturedChunks.length} frames (peak RMS=${maxRms.toFixed(4)}). Transcribing...`);
-
-      const form = new FormData();
-      form.append("audio", wavBlob, "mic_test.wav");
-      const sttRes = await backendFetch(`${API_BASE}/api/v1/speech/transcribe`, {
-        method: "POST",
-        body: form,
-      });
-      if (!sttRes.ok) throw new Error(`STT HTTP ${sttRes.status}`);
-      const data = (await sttRes.json()) as { text?: string; latency_ms?: number };
-      setMicTestTranscript(data.text || "(empty transcript)");
-      setMicTestStatus(`Stage 3/3: Pipeline OK (${data.latency_ms ?? 0} ms)`);
-    } catch (err) {
-      setMicTestStatus(`Failed: ${err instanceof Error ? err.message : "Mic error"}`);
-    } finally {
-      setMicTesting(false);
-    }
-  };
-
-  const runFiveSecondVadBypass = async () => {
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-      setMicTestStatus("Start a voice call first to use VAD bypass.");
+  const handleConfirmStart = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedTopic = topic.trim();
+    if (!cleanedTopic) {
+      setFormError("Please enter a topic to practice.");
       return;
     }
-    setMicTestStatus("VAD Bypass: Recording 5s directly...");
-    pttBufferRef.current = [];
-    pttRecordingRef.current = true;
-    const prevPtt = pttModeRef.current;
-    pttModeRef.current = true;
-    await new Promise((r) => setTimeout(r, 5000));
-    pttRecordingRef.current = false;
-    pttModeRef.current = prevPtt;
-    const chunks = pttBufferRef.current.splice(0);
-    if (chunks.length > 0) {
-      wsRef.current.send(
-        JSON.stringify({
-          type: "ptt_utterance",
-          pcm16_base64: concatArrayBuffersToBase64(chunks),
-        })
-      );
-      setMicTestStatus(`VAD Bypass sent ${chunks.length} frames directly to Whisper.`);
-    }
-  };
-
-  const testSpeaker = async () => {
-    setSpeakerTestStatus("Playing test audio...");
-    try {
-      const res = await backendFetch(`${API_BASE}/api/tts/speak`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: "Speaker test successful. Ready for your English call.", speed: 1.0 }),
-      });
-      const blob = await res.blob();
-      const objUrl = URL.createObjectURL(blob);
-      const audio = new Audio(objUrl);
-      if (selectedSpeaker !== "default" && "setSinkId" in audio) {
-        (audio as HTMLAudioElement & { setSinkId: (id: string) => Promise<void> })
-          .setSinkId(selectedSpeaker)
-          .catch(() => {});
-      }
-      audio.onended = () => {
-        URL.revokeObjectURL(objUrl);
-        setSpeakerTestStatus("Speaker test complete.");
-      };
-      await audio.play();
-    } catch {
-      setSpeakerTestStatus("Could not play speaker test.");
-    }
-  };
-
-  const previewSelectedVoice = async () => {
-    if (callActiveRef.current) {
-      setMicWarning("Voice preview is disabled during an active call.");
-      return;
-    }
-    setPreviewingVoice(true);
-    try {
-      const res = await backendFetch(`${API_BASE}/api/tts/speak`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: "Hey! I'm Alex. How's your day going so far?",
-          speed: speakingSpeed,
-          voice: aiVoice,
-        }),
-      });
-      const blob = await res.blob();
-      const objUrl = URL.createObjectURL(blob);
-      const audio = new Audio(objUrl);
-      audioSessionManager.registerPreviewPlayer(audio);
-      if (selectedSpeaker !== "default" && "setSinkId" in audio) {
-        (audio as HTMLAudioElement & { setSinkId: (id: string) => Promise<void> })
-          .setSinkId(selectedSpeaker)
-          .catch(() => {});
-      }
-      audio.onended = () => {
-        URL.revokeObjectURL(objUrl);
-        setPreviewingVoice(false);
-      };
-      await audio.play();
-    } catch {
-      setPreviewingVoice(false);
-    }
-  };
-
-  const enrollSpeakerVoice = async () => {
-    if (!speakerProfile.consent) {
-      setSpeakerProfile((p) => ({ ...p, status: "Please check consent to store a local voiceprint." }));
-      return;
-    }
-    if (callActiveRef.current) {
-      setSpeakerProfile((p) => ({ ...p, status: "End the current call before enrolling." }));
-      return;
-    }
-    setSpeakerProfile((p) => ({ ...p, enrolling: true, status: "Recording 4s voice sample (speak naturally)..." }));
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          deviceId: selectedMic !== "default" ? { exact: selectedMic } : undefined,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl,
-        },
-      });
-      const ctx = new AudioContext();
-      if (ctx.state === "suspended") await ctx.resume();
-      await ctx.audioWorklet.addModule("/audio-processor.js");
-      const src = ctx.createMediaStreamSource(s);
-      const node = new AudioWorkletNode(ctx, "flexspeak-audio-processor");
-      const silent = ctx.createGain();
-      silent.gain.value = 0;
-      const chunks: ArrayBuffer[] = [];
-      node.port.onmessage = (ev) => chunks.push((ev.data as { pcm16: ArrayBuffer }).pcm16);
-      src.connect(node);
-      node.connect(silent);
-      silent.connect(ctx.destination);
-      await new Promise((r) => setTimeout(r, 4000));
-      node.disconnect();
-      silent.disconnect();
-      s.getTracks().forEach((t) => t.stop());
-      ctx.close().catch(() => {});
-
-      const res = await backendFetch(`${API_BASE}/api/v1/speech/speaker-profile/enroll`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          pcm16_base64: concatArrayBuffersToBase64(chunks),
-          consent: true,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Enrollment failed");
-      setSpeakerProfile((p) => ({
-        ...p,
-        enrolled: true,
-        enabled: true,
-        enrolling: false,
-        status: "Local voice profile saved and enabled.",
-      }));
-    } catch (err) {
-      setSpeakerProfile((p) => ({
-        ...p,
-        enrolling: false,
-        status: err instanceof Error ? err.message : "Enrollment failed",
-      }));
-    }
-  };
-
-  const exportDiagnostics = () => {
-    const payload = {
-      exported_at: new Date().toISOString(),
-      call_state: callState,
-      ws_status: wsRef.current ? wsRef.current.readyState : -1,
-      audio_queue_chunks: audioQueueRef.current.length,
-      latency,
-      diagnostics,
-      ...(includeTranscriptExport ? { transcript } : {}),
+    setFormError(null);
+    const prefs: CallPreferences = {
+      mode,
+      topic: cleanedTopic,
+      correctionMode,
+      aiVoice,
+      showHindi,
+      speakingSpeed,
+      silenceMs,
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "flexspeak-voice-diagnostics.json";
-    a.click();
-    URL.revokeObjectURL(url);
+    try {
+      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    } catch {
+      // ignore storage quota errors
+    }
+    setTopic(cleanedTopic);
+    setSetupOpen(false);
+    startCallWithPrefs(prefs);
   };
 
   const toggleMute = () => {
@@ -1107,25 +641,6 @@ export default function VoiceCoachPage() {
     setMuted(next);
     setCallState(next ? "muted" : "listening");
     wsRef.current?.send(JSON.stringify({ type: next ? "mute" : "unmute" }));
-  };
-
-  const togglePause = () => {
-    const next = !paused;
-    setPaused(next);
-    wsRef.current?.send(JSON.stringify({ type: next ? "pause" : "resume" }));
-  };
-
-  const sendTextTurn = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!textInput.trim()) return;
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-      setErrorMsg("Start the call first to send messages.");
-      return;
-    }
-    const text = textInput.trim();
-    setTranscript((prev) => [...prev, { role: "user", text }]);
-    wsRef.current.send(JSON.stringify({ type: "text_turn", text }));
-    setTextInput("");
   };
 
   const formatDuration = (sec: number) => {
@@ -1137,660 +652,440 @@ export default function VoiceCoachPage() {
   const orbScale = callActive
     ? callState === "speaking"
       ? 1.12
-      : 1 + micLevel * 0.25
+      : callState === "thinking"
+      ? 1.04
+      : 1 + micLevel * 0.22
     : 1;
+
+  const statusLabel = getStatusLabel(callState, muted);
 
   return (
     <div
       className={
         fullScreen
-          ? "fixed inset-0 z-50 bg-animated-navy p-6 overflow-y-auto space-y-6"
-          : "space-y-6"
+          ? "fixed inset-0 z-50 flex flex-col overflow-hidden bg-[#F6F5FF] dark:bg-animated-navy p-5 sm:p-7"
+          : "h-[calc(100vh-124px)] max-h-[calc(100vh-124px)] flex flex-col overflow-hidden"
       }
     >
-      <div className="glass-card rounded-2xl p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">
-            AI Voice Coach <span className="text-gradient-purple">(Alex)</span>
-          </h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Full-duplex local voice call • AudioWorklet + Streaming Kokoro TTS + Barge-in
-          </p>
-        </div>
+      {/* Active Call Top Bar */}
+      {callActive && (
+        <header className="flex items-center justify-between gap-4 pb-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-9 w-9 rounded-full bg-gradient-to-br from-[#6C3BFF] to-[#8B5CF6] flex items-center justify-center text-white font-bold text-sm shadow-md">
+              A
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-bold leading-tight">Alex</div>
+              <div className="text-xs text-muted-foreground truncate">{topic}</div>
+            </div>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-medium ${
-              callState === "reconnecting" || callState === "error"
-                ? "border-amber-500/40 text-amber-400 bg-amber-500/10"
-                : callActive
-                ? "border-[#29E6B2]/40 text-emerald-600 dark:text-[#29E6B2] bg-[#29E6B2]/10"
-                : "border-border text-muted-foreground bg-muted/40"
-            }`}
-          >
-            <Wifi className="h-3 w-3" />
-            {callState === "reconnecting" ? "Reconnecting" : callActive ? "Connected" : "Standby"}
-          </span>
-          {latency.stt_ms !== undefined && (
-            <span className="px-2.5 py-1 rounded-full bg-muted/50 border border-border">STT: {latency.stt_ms}ms</span>
-          )}
-          {latency.ttfa_ms !== undefined && (
-            <span className="px-2.5 py-1 rounded-full bg-muted/50 border border-border">First Audio: {latency.ttfa_ms}ms</span>
-          )}
-          {latency.llm_ms !== undefined && (
-            <span className="px-2.5 py-1 rounded-full bg-muted/50 border border-border">LLM: {latency.llm_ms}ms</span>
-          )}
-          <span className="px-3 py-1 rounded-full bg-[#6C3BFF]/20 border border-[#8B5CF6]/35 text-[#6C3BFF] dark:text-[#C4B5FD] font-mono font-semibold">
-            {formatDuration(durationSec)}
-          </span>
-          <button
-            type="button"
-            onClick={() => setFullScreen(!fullScreen)}
-            className="p-1.5 rounded-lg border border-border bg-muted/40 hover:bg-muted transition-colors"
-            title={fullScreen ? "Exit Full Screen" : "Full Screen Mode"}
-          >
-            {fullScreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-          </button>
-        </div>
-      </div>
+          <div className="flex items-center gap-3">
+            <span className="text-sm font-mono font-semibold text-foreground/85 tabular-nums">
+              {formatDuration(durationSec)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setFullScreen((f) => !f)}
+              className="p-2 rounded-full border border-border bg-white/60 dark:bg-white/5 hover:bg-muted transition-colors"
+              aria-label={fullScreen ? "Exit fullscreen" : "Enter fullscreen"}
+              title={fullScreen ? "Exit fullscreen" : "Enter fullscreen"}
+            >
+              {fullScreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            </button>
+          </div>
+        </header>
+      )}
 
+      {/* Meaningful error banner (only shown when needed) */}
       {errorMsg && (
-        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/35 text-xs text-rose-400 backdrop-blur-md">
+        <div
+          role="alert"
+          className="mx-auto mb-4 w-full max-w-md rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-center text-xs font-medium text-rose-500 dark:text-rose-300"
+        >
           {errorMsg}
         </div>
       )}
 
-      {micWarning && (
-        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-xs text-amber-400 backdrop-blur-md">
-          {micWarning}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 xl:col-span-8 glass-card rounded-3xl p-6 flex flex-col items-center justify-between gap-5 min-h-[540px] relative overflow-hidden">
-          <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="px-3 py-1 rounded-full bg-[#6C3BFF]/15 border border-[#8B5CF6]/30 text-[#6C3BFF] dark:text-[#C4B5FD] font-semibold capitalize">
-                {mode} mode
-              </span>
-              <span className="text-muted-foreground font-medium">{topic}</span>
+      {/* Centered Single-Column Voice Stage */}
+      <div className="flex-1 flex flex-col items-center justify-center text-center px-4 py-6">
+        {!callActive ? (
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4 }}
+            className="flex flex-col items-center gap-8 max-w-md w-full"
+          >
+            <div className="space-y-1.5">
+              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">AI Voice Coach</h1>
+              <p className="text-sm font-semibold text-[#6C3BFF] dark:text-[#A78BFA]">Alex</p>
             </div>
-            <span
-              className={`px-3 py-1 rounded-full font-semibold capitalize border ${
-                callState === "speaking"
-                  ? "bg-[#29E6B2]/15 border-[#29E6B2]/35 text-emerald-600 dark:text-[#29E6B2]"
-                  : callState === "thinking"
-                  ? "bg-amber-500/15 border-amber-500/35 text-amber-400"
-                  : callState === "user_speaking" || callState === "listening"
-                  ? "bg-[#6C3BFF]/20 border-[#8B5CF6]/40 text-[#6C3BFF] dark:text-[#C4B5FD]"
-                  : callState === "error"
-                  ? "bg-rose-500/15 border-rose-500/35 text-rose-400"
-                  : "bg-muted/50 border-border text-muted-foreground"
-              }`}
-            >
-              {micWarning && callState === "listening" ? "mic inactive" : callState.replace("_", " ")}
-            </span>
-          </div>
 
-          {/* Audio-Reactive Voice Orb */}
-          <div className="my-6 flex flex-col items-center">
-            <div className="relative flex items-center justify-center">
-              <div
+            {/* Breathing AI Voice Orb */}
+            <div className="relative flex items-center justify-center my-2">
+              <motion.div
                 aria-hidden="true"
-                className={`absolute -inset-6 rounded-full blur-2xl transition-opacity duration-500 ${
-                  callState === "speaking"
-                    ? "bg-[#29E6B2]/30 opacity-100"
-                    : callState === "thinking"
-                    ? "bg-amber-500/25 opacity-100"
-                    : "bg-[#7C3AED]/35 opacity-80"
-                }`}
+                animate={{ scale: [1, 1.14, 1], opacity: [0.45, 0.72, 0.45] }}
+                transition={{ duration: 4.2, repeat: Infinity, ease: "easeInOut" }}
+                className="absolute -inset-8 rounded-full bg-gradient-to-tr from-[#6C3BFF]/40 via-[#8B5CF6]/30 to-[#29E6B2]/25 blur-3xl"
               />
-              <div
-                style={{ transform: `scale(${orbScale})`, transition: "transform 90ms ease-out" }}
-                className={`relative h-40 w-40 rounded-full flex items-center justify-center shadow-2xl border border-white/20 ${
-                  callState === "speaking"
-                    ? "bg-gradient-to-br from-[#29E6B2] via-emerald-500 to-teal-700 shadow-[#29E6B2]/40 animate-pulse-orb"
-                    : callState === "thinking"
-                    ? "bg-gradient-to-br from-amber-400 to-orange-600 shadow-amber-500/40"
-                    : "bg-gradient-to-br from-[#6C3BFF] via-[#8B5CF6] to-indigo-700 shadow-[#7C3AED]/50 animate-pulse-orb"
-                }`}
+              <motion.div
+                animate={{ scale: [1, 1.04, 1] }}
+                transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut" }}
+                className="relative h-44 w-44 sm:h-48 sm:w-48 rounded-full bg-gradient-to-br from-[#6C3BFF] via-[#8B5CF6] to-[#4C1D95] shadow-[0_0_60px_rgba(124,58,237,0.5)] border border-white/20 flex items-center justify-center"
               >
+                <div className="absolute inset-3 rounded-full bg-gradient-to-tr from-white/15 to-transparent" />
                 <Volume2 className="h-14 w-14 text-white drop-shadow" />
-              </div>
+              </motion.div>
             </div>
 
-            <canvas ref={canvasRef} width={380} height={64} className="mt-6 rounded-xl bg-[#06091A]/35 border border-border/60" />
-
-            {/* Real Mic Volume Meter */}
-            <div className="w-56 h-2 bg-muted/60 rounded-full overflow-hidden mt-2.5 border border-border/60">
-              <div
-                className="h-full bg-gradient-to-r from-[#6C3BFF] via-[#A78BFA] to-[#29E6B2] transition-all duration-75"
-                style={{ width: `${Math.round(micLevel * 100)}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            {!callActive ? (
-              <button
-                onClick={startCall}
-                className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-[#29E6B2] hover:brightness-110 text-[#06091A] font-bold text-sm shadow-[0_0_28px_-6px_rgba(41,230,178,0.65)] transition-all hover:scale-[1.02]"
-              >
-                <Phone className="h-4 w-4" /> Start Voice Call
-              </button>
-            ) : (
-              <>
-                <button
-                  onClick={toggleMute}
-                  className={`p-3 rounded-full border ${
-                    muted ? "bg-rose-500/20 border-rose-500 text-rose-400" : "border-border hover:bg-muted"
-                  }`}
-                  title={muted ? "Unmute" : "Mute"}
-                >
-                  {muted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-                </button>
-                <button
-                  onClick={togglePause}
-                  className="p-3 rounded-full border border-border hover:bg-muted"
-                  title={paused ? "Resume" : "Pause"}
-                >
-                  {paused ? <Play className="h-5 w-5" /> : <Pause className="h-5 w-5" />}
-                </button>
-                <button
-                  onClick={() => {
-                    clearAudioQueue();
-                    wsRef.current?.send(JSON.stringify({ type: "barge_in" }));
-                  }}
-                  className="px-4 py-2.5 rounded-full border border-border text-xs font-medium hover:bg-muted"
-                >
-                  Interrupt AI
-                </button>
-                {pttMode && (
-                  <button
-                    onMouseDown={() => {
-                      pttBufferRef.current = [];
-                      pttRecordingRef.current = true;
-                      setPttRecording(true);
-                    }}
-                    onMouseUp={() => {
-                      if (!pttRecordingRef.current) return;
-                      pttRecordingRef.current = false;
-                      setPttRecording(false);
-                      const chunks = pttBufferRef.current.splice(0);
-                      if (chunks.length > 0 && wsRef.current?.readyState === WebSocket.OPEN) {
-                        wsRef.current.send(
-                          JSON.stringify({
-                            type: "ptt_utterance",
-                            pcm16_base64: concatArrayBuffersToBase64(chunks),
-                          })
-                        );
-                      }
-                    }}
-                    className={`px-4 py-2.5 rounded-full text-xs font-semibold ${
-                      pttRecording ? "bg-amber-500 text-white animate-pulse" : "bg-indigo-500 text-white"
-                    }`}
-                  >
-                    {pttRecording ? "Release to Send" : "Hold to Talk (Space)"}
-                  </button>
-                )}
-                <button
-                  onClick={endCall}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-rose-500 hover:bg-rose-600 text-white font-semibold text-sm"
-                >
-                  <PhoneOff className="h-4 w-4" /> End Call
-                </button>
-              </>
-            )}
-          </div>
-
-          <div className="w-full mt-6 space-y-3">
-            <div className="max-h-48 overflow-y-auto space-y-2 p-3 rounded-xl bg-muted/40 border border-border text-sm">
-              {transcript.length === 0 && !streamingText && (
-                <p className="text-xs text-muted-foreground text-center py-4">
-                  Click Start Voice Call—your AI partner will greet you automatically.
-                </p>
-              )}
-              {transcript.map((item, idx) => (
-                <div key={idx} className={item.role === "user" ? "text-right" : "text-left"}>
-                  <span
-                    className={`inline-block px-3 py-1.5 rounded-xl max-w-[85%] text-xs ${
-                      item.role === "user"
-                        ? "bg-indigo-500 text-white"
-                        : "bg-card border border-border text-foreground"
-                    }`}
-                  >
-                    {item.text}
-                  </span>
-                </div>
-              ))}
-              {streamingText && (
-                <div className="text-left">
-                  <span className="inline-block px-3 py-1.5 rounded-xl bg-card border border-border text-xs">
-                    {streamingText}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <form onSubmit={sendTextTurn} className="flex gap-2">
-              <input
-                value={textInput}
-                onChange={(e) => setTextInput(e.target.value)}
-                placeholder="Type a message during call..."
-                className="flex-1 px-3 py-2 rounded-lg bg-background border border-border text-sm"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white text-sm"
-                aria-label="Send message"
-              >
-                <Send className="h-4 w-4" />
-              </button>
-            </form>
-
-            {suggestedResponses.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {suggestedResponses.map((s, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => {
-                      if (wsRef.current?.readyState === WebSocket.OPEN) {
-                        setTranscript((prev) => [...prev, { role: "user", text: s }]);
-                        wsRef.current.send(JSON.stringify({ type: "text_turn", text: s }));
-                      }
-                    }}
-                    className="text-left text-[11px] px-2.5 py-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 text-indigo-300 hover:bg-indigo-500/20"
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {sessionId && (
-              <div className="flex items-center justify-between pt-1">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const res = await backendFetch(`${API_BASE}/api/sessions/${sessionId}/end-feedback`, {
-                      method: "POST",
-                    });
-                    if (res.ok) {
-                      const data = await res.json();
-                      setSessionSummary(data.summary);
-                    }
-                  }}
-                  className="text-xs text-indigo-400 hover:underline"
-                >
-                  Get End-of-Session Feedback
-                </button>
-                {sessionSummary && <span className="text-xs text-emerald-400">{sessionSummary}</span>}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Right Panel: Config + Hardware Tests + Live Corrections */}
-        <div className="lg:col-span-5 xl:col-span-4 space-y-5">
-          <div className="glass-card rounded-2xl p-5 space-y-4">
-            <h2 className="text-sm font-bold">Call Configuration</h2>
-
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Conversation Style</label>
-              <select
-                value={mode}
-                onChange={(e) => setMode(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs"
-              >
-                <option value="friendly">Friendly Conversation</option>
-                <option value="professional">Professional Conversation</option>
-                <option value="interview">AI Interview</option>
-                <option value="teacher">English Teacher</option>
-                <option value="random">Random Conversation</option>
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Topic</label>
-              <input
-                value={topic}
-                onChange={(e) => setTopic(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Coaching Mode</label>
-              <select
-                value={correctionMode}
-                onChange={(e) => setCorrectionMode(e.target.value as "conversation" | "instant" | "strict")}
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs"
-              >
-                <option value="conversation">Natural Conversation (Default)</option>
-                <option value="instant">Instant Correction</option>
-                <option value="strict">Teacher Mode</option>
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Microphone</label>
-              <select
-                value={selectedMic}
-                onChange={(e) => setSelectedMic(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs"
-              >
-                <option value="default">System Default Microphone</option>
-                {mics.map((m) => (
-                  <option key={m.deviceId} value={m.deviceId}>
-                    {m.label || `Mic ${m.deviceId.slice(0, 8)}`}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Speaker</label>
-              <select
-                value={selectedSpeaker}
-                onChange={(e) => setSelectedSpeaker(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs"
-              >
-                <option value="default">System Default Speaker</option>
-                {speakers.map((sp) => (
-                  <option key={sp.deviceId} value={sp.deviceId}>
-                    {sp.label || `Speaker ${sp.deviceId.slice(0, 8)}`}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex gap-2 pt-1">
-              <button
-                type="button"
-                onClick={testMicrophone}
-                disabled={micTesting}
-                className="flex-1 py-1.5 rounded-lg border border-border text-[11px] hover:bg-muted disabled:opacity-50"
-              >
-                {micTesting ? "Recording 5s..." : "Test Mic (5s)"}
-              </button>
-              <button
-                type="button"
-                onClick={testSpeaker}
-                className="flex-1 py-1.5 rounded-lg border border-border text-[11px] hover:bg-muted"
-              >
-                Test Speaker
-              </button>
-            </div>
-            {(micTestStatus || speakerTestStatus) && (
-              <p className="text-[11px] text-indigo-400">{micTestStatus || speakerTestStatus}</p>
-            )}
-            {micTestAudioUrl && (
-              <audio controls src={micTestAudioUrl} className="w-full h-8 mt-1" />
-            )}
-            {micTestTranscript !== null && (
-              <p className="text-[11px] text-emerald-400">Heard: {micTestTranscript}</p>
-            )}
-
-            <label className="flex items-center justify-between text-xs pt-1">
-              <span>Push-to-Talk Mode (Hold Space)</span>
-              <input
-                type="checkbox"
-                checked={pttMode}
-                onChange={(e) => setPttMode(e.target.checked)}
-              />
-            </label>
-
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">AI Voice (Alex)</label>
-              <div className="flex gap-1.5">
-                <select
-                  value={aiVoice}
-                  onChange={(e) => setAiVoice(e.target.value)}
-                  className="flex-1 px-3 py-2 rounded-lg bg-background border border-border text-xs"
-                >
-                  <option value="af_heart">Heart (Warm Female)</option>
-                  <option value="af_bella">Bella (Clear Female)</option>
-                  <option value="af_nicole">Nicole (Calm Female)</option>
-                  <option value="am_adam">Adam (Friendly Male)</option>
-                  <option value="am_michael">Michael (Deep Male)</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={previewSelectedVoice}
-                  disabled={previewingVoice}
-                  className="px-2.5 py-2 rounded-lg border border-border text-[11px] hover:bg-muted disabled:opacity-50"
-                >
-                  {previewingVoice ? "..." : "Preview"}
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs text-muted-foreground">
-                <span>AI Voice Speed</span>
-                <span>{speakingSpeed}x</span>
-              </div>
-              <input
-                type="range"
-                min="0.75"
-                max="1.4"
-                step="0.05"
-                value={speakingSpeed}
-                onChange={(e) => setSpeakingSpeed(parseFloat(e.target.value))}
-                className="w-full"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs text-muted-foreground">
-                <span>Silence Sensitivity</span>
-                <span>{silenceMs} ms</span>
-              </div>
-              <input
-                type="range"
-                min="600"
-                max="2500"
-                step="100"
-                value={silenceMs}
-                onChange={(e) => setSilenceMs(parseInt(e.target.value, 10))}
-                className="w-full"
-              />
-            </div>
-
-            <label className="flex items-center justify-between text-xs pt-1">
-              <span>Show Hindi Explanations</span>
-              <input
-                type="checkbox"
-                checked={showHindi}
-                onChange={(e) => setShowHindi(e.target.checked)}
-              />
-            </label>
-
-            <label className="flex items-center justify-between text-xs pt-1">
-              <span>Auto Gain Control (AGC)</span>
-              <input
-                type="checkbox"
-                checked={autoGainControl}
-                onChange={(e) => setAutoGainControl(e.target.checked)}
-              />
-            </label>
-
-            <div className="pt-2 border-t border-border space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-medium">
-                <span>Recognize My Voice (Optional)</span>
-                {speakerProfile.enrolled && (
-                  <input
-                    type="checkbox"
-                    checked={speakerProfile.enabled}
-                    onChange={async (e) => {
-                      const enabled = e.target.checked;
-                      const res = await backendFetch(`${API_BASE}/api/v1/speech/speaker-profile/toggle`, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ enabled }),
-                      });
-                      if (res.ok) {
-                        setSpeakerProfile((p) => ({ ...p, enabled }));
-                      }
-                    }}
-                  />
-                )}
-              </div>
-              <label className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={speakerProfile.consent}
-                  onChange={(e) => setSpeakerProfile((p) => ({ ...p, consent: e.target.checked }))}
-                />
-                Store voiceprint locally (no raw audio saved)
-              </label>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={enrollSpeakerVoice}
-                  disabled={speakerProfile.enrolling}
-                  className="flex-1 py-1 rounded border border-border text-[11px] hover:bg-muted disabled:opacity-50"
-                >
-                  {speakerProfile.enrolling ? "Enrolling 4s..." : speakerProfile.enrolled ? "Re-enroll (4s)" : "Enroll Voice (4s)"}
-                </button>
-                {speakerProfile.enrolled && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await backendFetch(`${API_BASE}/api/v1/speech/speaker-profile`, { method: "DELETE" });
-                      setSpeakerProfile((p) => ({ ...p, enrolled: false, enabled: false, status: "Local voice profile deleted." }));
-                    }}
-                    className="px-2 py-1 rounded border border-rose-500/40 text-[11px] text-rose-400 hover:bg-rose-500/10"
-                  >
-                    Delete
-                  </button>
-                )}
-              </div>
-              {speakerProfile.status && (
-                <p className="text-[10px] text-indigo-400">{speakerProfile.status}</p>
-              )}
-            </div>
-          </div>
-
-          <div className="glass-card rounded-2xl p-5 space-y-3">
-            <h2 className="text-sm font-bold flex items-center gap-1.5">
-              <Sparkles className="h-4 w-4 text-amber-400" /> Live Correction Panel
-            </h2>
-            {latestGrammar ? (
-              <div className="space-y-2 text-xs">
-                {latestGrammar.diff_tokens && <AccessibleDiff tokens={latestGrammar.diff_tokens} />}
-                <div>
-                  <span className="text-muted-foreground">Professional: </span>
-                  <span className="text-indigo-400 font-medium">{latestGrammar.professional}</span>
-                </div>
-                {latestGrammar.explanation_en && (
-                  <p className="text-muted-foreground">{latestGrammar.explanation_en}</p>
-                )}
-                {showHindi && latestGrammar.explanation_hi && (
-                  <p className="p-2 rounded bg-muted/60 text-foreground">{latestGrammar.explanation_hi}</p>
-                )}
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                Grammar & phrasing suggestions appear here without delaying your voice reply.
+            <div className="space-y-2">
+              <p className="text-xl sm:text-2xl font-bold tracking-tight">Hi, I&apos;m Alex.</p>
+              <p className="text-sm sm:text-base text-muted-foreground">
+                Let&apos;s practice your English together.
               </p>
-            )}
-          </div>
+            </div>
 
-          {/* Collapsible Developer Diagnostics (disabled/collapsed by default) */}
-          <div className="glass-card rounded-2xl p-5 space-y-2.5">
             <button
               type="button"
-              onClick={() => setDiagOpen(!diagOpen)}
-              className="w-full flex items-center justify-between text-xs font-bold text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                setErrorMsg(null);
+                setFormError(null);
+                setSetupOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-2.5 px-8 py-4 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] hover:brightness-110 text-white font-semibold text-base shadow-[0_12px_36px_-8px_rgba(108,59,255,0.65)] transition-all hover:scale-[1.02] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#29E6B2]"
             >
-              <span>Developer Diagnostics</span>
-              <span>{diagOpen ? "Hide" : "Show"}</span>
+              <Phone className="h-5 w-5" />
+              Start Voice Call
             </button>
+          </motion.div>
+        ) : (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.35 }}
+            className="flex flex-col items-center justify-between flex-1 w-full max-w-2xl py-2 gap-4"
+          >
+            {/* Center Orb + Waveform + Status + Synced Caption */}
+            <div className="flex-1 flex flex-col items-center justify-center gap-4 w-full min-h-0">
+              <div className="relative flex items-center justify-center">
+                <motion.div
+                  aria-hidden="true"
+                  animate={{
+                    scale:
+                      callState === "speaking"
+                        ? [1, 1.24, 1.08]
+                        : callState === "thinking"
+                        ? [1, 1.15, 1]
+                        : [1, 1.08, 1],
+                    opacity: callState === "speaking" ? [0.55, 0.85, 0.55] : [0.35, 0.55, 0.35],
+                  }}
+                  transition={{
+                    duration: callState === "speaking" ? 1.4 : callState === "thinking" ? 1.8 : 3.0,
+                    repeat: Infinity,
+                    ease: "easeInOut",
+                  }}
+                  className={`absolute -inset-10 rounded-full blur-3xl ${
+                    callState === "speaking"
+                      ? "bg-gradient-to-tr from-[#6C3BFF]/50 via-[#8B5CF6]/45 to-[#29E6B2]/45"
+                      : "bg-gradient-to-tr from-[#6C3BFF]/45 via-[#8B5CF6]/35 to-[#29E6B2]/20"
+                  }`}
+                />
 
-            {diagOpen && (
-              <div className="pt-2 space-y-1.5 text-[11px] text-muted-foreground border-t border-border">
-                <div>LLM: {diagnostics.active_llm || "—"} | {latency.tok_s ?? "—"} tok/s</div>
-                <div>STT: {diagnostics.active_stt || "—"} ({latency.stt_ms ?? "—"} ms)</div>
-                <div>TTS: {diagnostics.active_tts || "—"} ({latency.tts_ms ?? "—"} ms)</div>
-                <div>Device: {diagnostics.inference_device || "—"}</div>
-                <div>
-                  EOT: {latency.eot_ms ?? "—"}ms | TTFT: {latency.llm_ttft_ms ?? "—"}ms | Phrase1: {latency.first_phrase_ms ?? "—"}ms | TTS1: {latency.tts_first_chunk_ms ?? "—"}ms
+                <div
+                  style={{ transform: `scale(${orbScale})`, transition: "transform 90ms ease-out" }}
+                  className={`relative h-40 w-40 sm:h-48 sm:w-48 rounded-full border border-white/25 flex items-center justify-center shadow-2xl ${
+                    callState === "speaking"
+                      ? "bg-gradient-to-br from-[#6C3BFF] via-[#8B5CF6] to-[#29E6B2] shadow-[0_0_70px_rgba(41,230,178,0.4)]"
+                      : callState === "thinking"
+                      ? "bg-gradient-to-br from-[#4C1D95] via-[#6C3BFF] to-[#8B5CF6] animate-pulse"
+                      : "bg-gradient-to-br from-[#6C3BFF] via-[#8B5CF6] to-[#4C1D95] shadow-[0_0_60px_rgba(124,58,237,0.5)]"
+                  }`}
+                >
+                  <div className="absolute inset-4 rounded-full bg-gradient-to-tr from-white/20 to-transparent" />
+                  <Volume2 className="h-16 w-16 text-white drop-shadow-md" />
                 </div>
+              </div>
+
+              <canvas
+                ref={canvasRef}
+                width={380}
+                height={56}
+                className="w-full max-w-[380px] h-14 opacity-90"
+                aria-hidden="true"
+              />
+
+              <p
+                role="status"
+                aria-live="polite"
+                className={`text-sm font-semibold tracking-wide ${
+                  callState === "speaking"
+                    ? "text-emerald-600 dark:text-[#29E6B2]"
+                    : callState === "error"
+                    ? "text-rose-500"
+                    : "text-[#6C3BFF] dark:text-[#C4B5FD]"
+                }`}
+              >
+                {statusLabel}
+              </p>
+
+              {/* Synchronized AI Speech Captions */}
+              <div className="min-h-[64px] max-w-xl px-4">
+                {captionText && (
+                  <p className="text-lg sm:text-xl font-medium leading-relaxed text-foreground/95 transition-opacity duration-200">
+                    {captionText}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Bottom Controls: Mute / Unmute + End Call */}
+            <div className="flex items-center justify-center gap-5 pb-2">
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+                title={muted ? "Unmute" : "Mute"}
+                className={`h-14 w-14 rounded-full flex items-center justify-center border transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#29E6B2] ${
+                  muted
+                    ? "bg-amber-500/20 border-amber-500/50 text-amber-500"
+                    : "bg-white/80 dark:bg-white/10 border-border text-foreground hover:bg-muted"
+                }`}
+              >
+                {muted ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={endCall}
+                aria-label="End Call"
+                title="End Call"
+                className="h-14 px-7 rounded-full bg-rose-500 hover:bg-rose-600 text-white font-semibold text-sm inline-flex items-center gap-2 shadow-lg shadow-rose-500/30 transition-all hover:scale-[1.02] focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+              >
+                <PhoneOff className="h-5 w-5" />
+                End Call
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </div>
+
+      {/* Call Configuration Modal */}
+      <AnimatePresence>
+        {setupOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#06091A]/70 backdrop-blur-sm p-0 sm:p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setSetupOpen(false);
+            }}
+          >
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="voice-setup-title"
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.98 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="w-full sm:max-w-[480px] rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#0D1330] border border-border shadow-2xl p-6 space-y-5 max-h-[92vh] overflow-y-auto"
+            >
+              <div className="flex items-start justify-between gap-3">
                 <div>
-                  TTFA: {latency.ttfa_ms ?? "—"}ms | T0→T8: {latency.ttfa_from_speech_end_ms ?? "—"}ms | PlayDelay: {latency.frontend_playback_delay_ms ?? "—"}ms | Speed: {latency.tok_s ?? "—"} tok/s
-                </div>
-                <div>
-                  State: {diagnostics.conv_state?.topic || topic} ({diagnostics.conv_state?.last_action || "idle"}) | Queue: {audioQueueRef.current.length}
-                </div>
-                <div className="pt-1 border-t border-border space-y-0.5 font-mono text-[10px]">
-                  {(() => {
-                    const rt = audioSessionManager.getCounters();
-                    return (
-                      <>
-                        <div>
-                          Streams: {rt.activeMicStreams} | Worklets: {rt.activeWorkletNodes} | WS: {rt.activeWebSockets}
-                        </div>
-                        <div>
-                          Active TTS Gens: {micDiag.activeTtsGenerations} | Playback Sources: {rt.activePlaybackSources} | Pending Chunks: {rt.pendingAudioChunks}
-                        </div>
-                        <div>
-                          Session ID: {sessionId ?? "—"} | Turn ID: {rt.currentTurnId} | Gen ID: {rt.currentGenerationId || "—"}
-                        </div>
-                        <div>
-                          Duplicate Packets: {rt.duplicateAudioPackets} | Cancelled Gens: {micDiag.cancelledGenerations}
-                        </div>
-                      </>
-                    );
-                  })()}
-                  <div>Microphone Device: {micDiag.deviceLabel}</div>
-                  <div>Microphone Permission: {micDiag.permission}</div>
-                  <div>Applied AEC: {String(micDiag.appliedAec)} | NS: {String(micDiag.appliedNs)} | AGC: {String(micDiag.appliedAgc)}</div>
-                  <div>MediaStream Active: {String(micDiag.streamActive)}</div>
-                  <div>Audio Track Enabled: {String(micDiag.trackEnabled)} | Muted: {String(micDiag.trackMuted)}</div>
-                  <div>Audio Track Ready State: {micDiag.trackReadyState}</div>
-                  <div>AudioContext State: {micDiag.audioCtxState}</div>
-                  <div>Input Sample Rate: {micDiag.inputSampleRate} Hz | Output: {micDiag.outputSampleRate} Hz</div>
-                  <div>Raw RMS: {micDiag.rawRms} | Noise Floor: {micDiag.noiseFloor} | Peak: {micDiag.peak} | dBFS: {micDiag.dbfs}</div>
-                  <div>AudioWorklet Frames: {micDiag.workletFrames} | PCM Frames: {micDiag.pcmFrames}</div>
-                  <div>WebSocket Frames Sent: {micDiag.wsFramesSent} | Backend Frames: {micDiag.backendFrames}</div>
-                  <div>Backend Audio RMS: {micDiag.backendRms}</div>
-                  <div>VAD Probability: {micDiag.vadProb} | VAD Threshold: {micDiag.vadThreshold}</div>
-                  <div>Speech Detected: {String(micDiag.speechDetected)} | Duration: {micDiag.speechDurationMs} ms</div>
-                  <div>Echo Protected: {String(micDiag.echoProtected)} | Speaker Verify: {micDiag.speakerVerification}</div>
-                  <div>Rejected Noise Frames: {micDiag.rejectedNoiseFrames} | Rejected Echo Frames: {micDiag.rejectedEchoFrames}</div>
-                  <div>STT Requests: {micDiag.sttRequests}</div>
-                  <div>Last Transcription: {micDiag.lastTranscript || "—"}</div>
-                  <div>Last Audio Error: {micDiag.lastAudioError || "none"}</div>
+                  <h2 id="voice-setup-title" className="text-xl font-extrabold tracking-tight">
+                    Set up your call
+                  </h2>
+                  <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+                    Choose how you&apos;d like to practice today.
+                  </p>
                 </div>
                 <button
                   type="button"
-                  onClick={runFiveSecondVadBypass}
-                  className="w-full py-1.5 rounded-lg border border-amber-500/40 text-amber-400 hover:bg-amber-500/10 font-medium"
+                  onClick={() => setSetupOpen(false)}
+                  aria-label="Close modal"
+                  className="p-1.5 rounded-full hover:bg-muted text-muted-foreground transition-colors"
                 >
-                  5s VAD Bypass → Direct Whisper
-                </button>
-                <label className="flex items-center gap-1.5 pt-1">
-                  <input
-                    type="checkbox"
-                    checked={includeTranscriptExport}
-                    onChange={(e) => setIncludeTranscriptExport(e.target.checked)}
-                  />
-                  Include transcripts in export
-                </label>
-                <button
-                  type="button"
-                  onClick={exportDiagnostics}
-                  className="w-full mt-1 py-1.5 rounded-lg border border-border hover:bg-muted text-foreground font-medium"
-                >
-                  Export Diagnostic Logs
+                  <X className="h-4 w-4" />
                 </button>
               </div>
-            )}
-          </div>
-        </div>
-      </div>
+
+              {formError && (
+                <p role="alert" className="text-xs font-medium text-rose-500">
+                  {formError}
+                </p>
+              )}
+
+              <form onSubmit={handleConfirmStart} className="space-y-4">
+                {/* 1. Conversation Style */}
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-foreground/90">Conversation Style</span>
+                  <select
+                    value={mode}
+                    onChange={(e) => setMode(e.target.value)}
+                    className="w-full rounded-xl border border-border bg-muted/40 dark:bg-white/5 px-3.5 py-2.5 text-sm focus:border-[#8B5CF6] focus:outline-none"
+                  >
+                    {CONVERSATION_STYLES.map((opt) => (
+                      <option key={opt.value} value={opt.value} className="bg-white dark:bg-[#0D1330]">
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {/* 2. Topic */}
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-foreground/90">Topic</span>
+                  <input
+                    list="voice-topic-suggestions"
+                    value={topic}
+                    onChange={(e) => setTopic(e.target.value)}
+                    placeholder="Daily Life"
+                    className="w-full rounded-xl border border-border bg-muted/40 dark:bg-white/5 px-3.5 py-2.5 text-sm focus:border-[#8B5CF6] focus:outline-none"
+                  />
+                  <datalist id="voice-topic-suggestions">
+                    {TOPIC_SUGGESTIONS.map((t) => (
+                      <option key={t} value={t} />
+                    ))}
+                  </datalist>
+                </label>
+
+                {/* 3. Coaching Mode */}
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-foreground/90">Coaching Mode</span>
+                  <select
+                    value={correctionMode}
+                    onChange={(e) => setCorrectionMode(e.target.value as CorrectionMode)}
+                    className="w-full rounded-xl border border-border bg-muted/40 dark:bg-white/5 px-3.5 py-2.5 text-sm focus:border-[#8B5CF6] focus:outline-none"
+                  >
+                    {COACHING_MODES.map((opt) => (
+                      <option key={opt.value} value={opt.value} className="bg-white dark:bg-[#0D1330]">
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {/* 4. AI Voice */}
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-foreground/90">AI Voice</span>
+                  <select
+                    value={aiVoice}
+                    onChange={(e) => setAiVoice(e.target.value)}
+                    className="w-full rounded-xl border border-border bg-muted/40 dark:bg-white/5 px-3.5 py-2.5 text-sm focus:border-[#8B5CF6] focus:outline-none"
+                  >
+                    {AI_VOICES.map((opt) => (
+                      <option key={opt.value} value={opt.value} className="bg-white dark:bg-[#0D1330]">
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {/* 5. Show Hindi Explanations Toggle */}
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-xs font-semibold text-foreground/90">Show Hindi Explanations</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={showHindi}
+                    onClick={() => setShowHindi((v) => !v)}
+                    className={`relative h-6 w-11 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5CF6] ${
+                      showHindi ? "bg-[#6C3BFF]" : "bg-slate-300 dark:bg-white/15"
+                    }`}
+                  >
+                    <span
+                      className={`block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                        showHindi ? "translate-x-5" : "translate-x-0.5"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {/* Collapsible Advanced Settings (ONLY Speed & Silence Sensitivity) */}
+                <div className="pt-2 border-t border-border">
+                  <button
+                    type="button"
+                    onClick={() => setAdvancedOpen((o) => !o)}
+                    aria-expanded={advancedOpen}
+                    className="w-full flex items-center justify-between text-xs font-semibold text-muted-foreground hover:text-foreground py-1 transition-colors"
+                  >
+                    <span>Advanced Settings</span>
+                    <ChevronDown
+                      className={`h-4 w-4 transition-transform duration-150 ${
+                        advancedOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+
+                  <AnimatePresence>
+                    {advancedOpen && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.18 }}
+                        className="overflow-hidden space-y-4 pt-3"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex justify-between text-xs text-muted-foreground">
+                            <span>AI Voice Speed</span>
+                            <span className="font-semibold text-foreground">{speakingSpeed.toFixed(2)}x</span>
+                          </div>
+                          <input
+                            type="range"
+                            min="0.75"
+                            max="1.4"
+                            step="0.05"
+                            value={speakingSpeed}
+                            onChange={(e) => setSpeakingSpeed(parseFloat(e.target.value))}
+                            className="w-full accent-[#6C3BFF]"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div className="flex justify-between text-xs text-muted-foreground">
+                            <span>Silence Sensitivity</span>
+                            <span className="font-semibold text-foreground">{silenceMs} ms</span>
+                          </div>
+                          <input
+                            type="range"
+                            min="600"
+                            max="2500"
+                            step="100"
+                            value={silenceMs}
+                            onChange={(e) => setSilenceMs(parseInt(e.target.value, 10))}
+                            className="w-full accent-[#6C3BFF]"
+                          />
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+
+                {/* Modal Action Buttons */}
+                <div className="flex items-center justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setSetupOpen(false)}
+                    className="px-5 py-2.5 rounded-full border border-border text-sm font-medium hover:bg-muted transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-6 py-2.5 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] hover:brightness-110 text-white text-sm font-semibold shadow-lg shadow-[#6C3BFF]/30 transition-all"
+                  >
+                    Start Call
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
@@ -9,6 +9,7 @@ import {
   BookOpen,
   Briefcase,
   CalendarCheck,
+  ChevronDown,
   Compass,
   Flame,
   History,
@@ -19,8 +20,10 @@ import {
   Mic,
   Moon,
   Settings,
+  Shield,
   Sparkles,
   Sun,
+  User,
   Video,
   Volume2,
   X,
@@ -87,7 +90,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [pathname]);
 
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { theme, toggleTheme, loadBootstrap, backendConnected, ollamaConnected } = useAppStore();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const { theme, toggleTheme, loadBootstrap } = useAppStore();
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAccountMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -156,19 +179,42 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Fixed Desktop Sidebar */}
-      <aside className="relative z-20 hidden lg:flex lg:w-64 lg:flex-col h-screen shrink-0 border-r border-border bg-white/85 dark:bg-[#080C22]/85 backdrop-blur-xl">
-        <div className="h-16 px-4 shrink-0 flex items-center border-b border-border">
+      {/* Fixed Desktop Sidebar (collapsible via hamburger button) */}
+      <aside
+        className={`relative z-20 hidden lg:flex lg:flex-col h-screen shrink-0 border-r border-border bg-white/85 dark:bg-[#080C22]/85 backdrop-blur-xl transition-all duration-200 ${sidebarCollapsed ? "lg:w-[72px]" : "lg:w-64"
+          }`}
+      >
+        <div
+          className={`h-16 shrink-0 flex items-center border-b border-border ${sidebarCollapsed ? "justify-center px-2" : "px-4"
+            }`}
+        >
           <Link
             href="/"
             className="flex items-center px-1 py-1 transition-transform hover:scale-[1.02]"
-            title="SpeakPro Home"
+            title="SpeakPro AI Home"
           >
-            <BrandLogo size="md" />
+            {sidebarCollapsed ? (
+              <svg viewBox="0 0 64 64" fill="none" className="h-7 w-7 shrink-0" aria-label="SpeakPro AI">
+                <defs>
+                  <linearGradient id="spCompactWave" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#9333EA" />
+                    <stop offset="50%" stopColor="#6C3BFF" />
+                    <stop offset="100%" stopColor="#4318FF" />
+                  </linearGradient>
+                </defs>
+                <rect x="4" y="25" width="8" height="14" rx="4" fill="url(#spCompactWave)" />
+                <rect x="16" y="15" width="8" height="34" rx="4" fill="url(#spCompactWave)" />
+                <rect x="28" y="4" width="8" height="56" rx="4" fill="url(#spCompactWave)" />
+                <rect x="40" y="15" width="8" height="34" rx="4" fill="url(#spCompactWave)" />
+                <rect x="52" y="25" width="8" height="14" rx="4" fill="url(#spCompactWave)" />
+              </svg>
+            ) : (
+              <BrandLogo size="md" />
+            )}
           </Link>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-3.5 space-y-1">
+        <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-1">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active =
@@ -179,9 +225,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${active
-                  ? "bg-gradient-to-r from-[#6C3BFF]/25 to-[#8B5CF6]/15 text-[#6C3BFF] dark:text-white border border-[#8B5CF6]/45 shadow-[0_0_20px_-8px_rgba(124,58,237,0.7)]"
-                  : "text-muted-foreground hover:text-foreground hover:bg-muted/70 border border-transparent"
+                title={sidebarCollapsed ? item.label : undefined}
+                className={`group relative flex items-center rounded-xl text-sm font-medium transition-all duration-200 ${sidebarCollapsed ? "justify-center px-2 py-2.5" : "gap-3 px-3 py-2.5"
+                  } ${active
+                    ? "bg-gradient-to-r from-[#6C3BFF]/25 to-[#8B5CF6]/15 text-[#6C3BFF] dark:text-white border border-[#8B5CF6]/45 shadow-[0_0_20px_-8px_rgba(124,58,237,0.7)]"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/70 border border-transparent"
                   }`}
               >
                 {active && (
@@ -191,56 +239,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   className={`h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110 ${active ? "text-[#6C3BFF] dark:text-[#29E6B2]" : ""
                     }`}
                 />
-                <span className="truncate">{item.label}</span>
+                {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
               </Link>
             );
           })}
         </nav>
-
-        <div className="p-3.5 shrink-0 border-t border-border space-y-2.5">
-          <div className="rounded-xl bg-muted/60 border border-border/80 p-3 text-xs space-y-1.5 backdrop-blur-md">
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Backend</span>
-              <span
-                className={
-                  backendConnected
-                    ? "text-emerald-600 dark:text-[#29E6B2] font-medium flex items-center gap-1.5"
-                    : "text-amber-500 flex items-center gap-1.5"
-                }
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${backendConnected ? "bg-emerald-500 dark:bg-[#29E6B2]" : "bg-amber-500"
-                    }`}
-                />
-                {backendConnected ? "Local Ready" : "Connecting..."}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Ollama AI</span>
-              <span
-                className={
-                  ollamaConnected
-                    ? "text-emerald-600 dark:text-[#29E6B2] font-medium flex items-center gap-1.5"
-                    : "text-rose-500 flex items-center gap-1.5"
-                }
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${ollamaConnected ? "bg-emerald-500 dark:bg-[#29E6B2]" : "bg-rose-500"
-                    }`}
-                />
-                {ollamaConnected ? "Connected" : "Offline"}
-              </span>
-            </div>
-          </div>
-
-          <button
-            onClick={toggleTheme}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-border bg-muted/40 hover:bg-muted/80 text-xs font-medium transition-colors"
-          >
-            {theme === "dark" ? <Sun className="h-3.5 w-3.5 text-amber-300" /> : <Moon className="h-3.5 w-3.5 text-indigo-600" />}
-            {theme === "dark" ? "Switch to Light" : "Switch to Dark"}
-          </button>
-        </div>
       </aside>
 
       {/* Main Column: Fixed Top Header + Scrollable Page Content */}
@@ -248,6 +251,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Fixed Header (Desktop + Mobile) */}
         <header className="h-16 shrink-0 px-4 md:px-6 border-b border-border bg-white/80 dark:bg-[#080C22]/75 backdrop-blur-xl flex items-center justify-between gap-4 z-20">
           <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              className="hidden lg:inline-flex p-2 rounded-xl border border-border bg-muted/40 hover:bg-muted text-foreground transition-colors"
+              aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            >
+              <Menu className="h-4 w-4" />
+            </button>
             <Link
               href="/"
               className="lg:hidden flex items-center"
@@ -263,26 +275,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2.5">
-            <div className="hidden sm:flex items-center gap-2 text-[11px] px-3 py-1.5 rounded-full border border-border bg-muted/50 backdrop-blur-md">
-              <span
-                className={`h-2 w-2 rounded-full ${backendConnected && ollamaConnected
-                  ? "bg-emerald-500 dark:bg-[#29E6B2] animate-pulse"
-                  : backendConnected
-                    ? "bg-amber-500"
-                    : "bg-rose-500"
-                  }`}
-              />
-              <span className="text-muted-foreground font-medium">
-                {backendConnected && ollamaConnected
-                  ? "Local AI Ready"
-                  : backendConnected
-                    ? "Backend Ready • Ollama Offline"
-                    : "Connecting..."}
-              </span>
-            </div>
             <Link
               href="/voice"
-              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold glow-btn-purple"
+              className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold glow-btn-purple"
             >
               <Mic className="h-3.5 w-3.5" /> Start Call
             </Link>
@@ -294,34 +289,111 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               {theme === "dark" ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-indigo-600" />}
             </button>
-            <Link
-              href="/profile"
-              className="hidden sm:flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full border border-border bg-muted/40 hover:bg-muted transition-colors"
-              title={account.email}
-            >
-              {account.profile_image ? (
-                <img
-                  src={account.profile_image}
-                  alt={account.full_name}
-                  referrerPolicy="no-referrer"
-                  className="h-7 w-7 rounded-full object-cover border border-[#8B5CF6]/40"
-                />
-              ) : (
-                <span className="h-7 w-7 rounded-full bg-gradient-to-br from-[#6C3BFF] to-[#8B5CF6] text-white text-xs font-bold flex items-center justify-center">
-                  {(account.full_name || account.email || "U").slice(0, 1).toUpperCase()}
+
+            {/* Account Dropdown */}
+            <div className="relative" ref={accountMenuRef}>
+              <button
+                type="button"
+                onClick={() => setAccountMenuOpen((o) => !o)}
+                aria-expanded={accountMenuOpen}
+                aria-haspopup="menu"
+                className="flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full border border-border bg-muted/40 hover:bg-muted transition-colors"
+              >
+                {account.profile_image ? (
+                  <img
+                    src={account.profile_image}
+                    alt={account.full_name}
+                    referrerPolicy="no-referrer"
+                    className="h-7 w-7 rounded-full object-cover border border-[#8B5CF6]/40"
+                  />
+                ) : (
+                  <span className="h-7 w-7 rounded-full bg-gradient-to-br from-[#6C3BFF] to-[#8B5CF6] text-white text-xs font-bold flex items-center justify-center">
+                    {(account.full_name || account.email || "U").slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+                <span className="hidden sm:inline text-xs font-semibold max-w-[130px] truncate">
+                  {account.full_name}
                 </span>
-              )}
-              <span className="text-xs font-semibold max-w-[120px] truncate">{account.full_name}</span>
-            </Link>
-            <button
-              onClick={() => logout().catch(() => { })}
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-border bg-muted/40 hover:bg-rose-500/15 hover:border-rose-500/40 hover:text-rose-400 text-xs font-medium transition-colors"
-              aria-label="Log out"
-              title="Log out"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">Logout</span>
-            </button>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 ${accountMenuOpen ? "rotate-180" : ""
+                    }`}
+                />
+              </button>
+
+              <AnimatePresence>
+                {accountMenuOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                    transition={{ duration: 0.14 }}
+                    role="menu"
+                    className="absolute right-0 mt-2 w-60 rounded-2xl border border-border bg-white/95 dark:bg-[#0D1330]/95 backdrop-blur-xl shadow-2xl p-1.5 z-50"
+                  >
+                    <div className="px-3 py-2.5 border-b border-border/80 mb-1">
+                      <div className="text-sm font-bold truncate">{account.full_name}</div>
+                      <div className="text-xs text-muted-foreground truncate">{account.email}</div>
+                    </div>
+
+                    <Link
+                      href="/profile"
+                      role="menuitem"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium hover:bg-muted transition-colors"
+                    >
+                      <User className="h-3.5 w-3.5 text-[#8B5CF6]" /> Profile
+                    </Link>
+                    <Link
+                      href="/settings/security"
+                      role="menuitem"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium hover:bg-muted transition-colors"
+                    >
+                      <Shield className="h-3.5 w-3.5 text-[#8B5CF6]" /> Account Security
+                    </Link>
+                    <Link
+                      href="/settings"
+                      role="menuitem"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium hover:bg-muted transition-colors"
+                    >
+                      <Settings className="h-3.5 w-3.5 text-[#8B5CF6]" /> Settings
+                    </Link>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        toggleTheme();
+                        setAccountMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium hover:bg-muted transition-colors text-left"
+                    >
+                      {theme === "dark" ? (
+                        <Sun className="h-3.5 w-3.5 text-amber-300" />
+                      ) : (
+                        <Moon className="h-3.5 w-3.5 text-indigo-600" />
+                      )}
+                      {theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+                    </button>
+
+                    <div className="my-1 border-t border-border/80" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        logout().catch(() => { });
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-500 hover:bg-rose-500/10 transition-colors text-left"
+                    >
+                      <LogOut className="h-3.5 w-3.5" /> Log out
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
             <button
               onClick={() => setMobileOpen(!mobileOpen)}
               className="lg:hidden p-2 rounded-xl border border-border bg-muted/40 hover:bg-muted transition-colors"
@@ -370,7 +442,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Only the Page Content Scrolls */}
         <main className="flex-1 overflow-y-auto overflow-x-hidden">
-          <div className="p-4 sm:p-6 lg:p-7 max-w-[1400px] w-full mx-auto">{children}</div>
+          <div className="p-3 sm:p-3 lg:p-3  w-full">{children}</div>
         </main>
       </div>
     </div>

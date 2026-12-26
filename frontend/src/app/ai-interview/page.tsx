@@ -41,7 +41,7 @@ export default function AIInterviewLandingPage() {
       .then((res) => {
         if (res && Array.isArray(res.interviews)) setData(res);
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLoading(false));
   }, []);
 
@@ -53,14 +53,11 @@ export default function AIInterviewLandingPage() {
   const recentCompleted = interviews.filter((i) => i.status === "completed").slice(0, 4);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       {/* Hero Header */}
       <div className="rounded-2xl border border-indigo-500/20 bg-gradient-to-br from-indigo-500/10 via-violet-500/5 to-card p-6 md:p-7 flex flex-col md:flex-row md:items-center md:justify-between gap-5">
-        <div className="space-y-2 max-w-2xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-400 text-xs font-medium">
-            <Video className="h-3.5 w-3.5" /> Simulated AI Video & Voice Interviews
-          </div>
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight">AI Interview Studio</h1>
+        <div className="space-y-2 max-w-xl">
+          <h1 className="text-xl md:text-xl font-bold tracking-tight">AI Interview Studio</h1>
           <p className="text-sm text-muted-foreground">
             Realistic, resume-aware interviews conducted by Alex using local Whisper, Qwen LLM, and Kokoro TTS.
             Practice in flexible mode or strict fullscreen mock interview mode.
@@ -74,8 +71,8 @@ export default function AIInterviewLandingPage() {
                 incomplete.status === "setup"
                   ? `/ai-interview/setup?id=${incomplete.id}`
                   : incomplete.status === "ready"
-                  ? `/ai-interview/device-check?id=${incomplete.id}`
-                  : `/ai-interview/session/${incomplete.id}`
+                    ? `/ai-interview/device-check?id=${incomplete.id}`
+                    : `/ai-interview/session/${incomplete.id}`
               }
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 text-sm font-semibold"
             >
@@ -122,8 +119,8 @@ export default function AIInterviewLandingPage() {
             {loading
               ? "—"
               : stats?.average_practice_score !== null && stats?.average_practice_score !== undefined
-              ? `${stats.average_practice_score}%`
-              : "No data yet"}
+                ? `${stats.average_practice_score}%`
+                : "No data yet"}
           </div>
           <p className="text-[11px] text-muted-foreground">Practice estimate across completed runs</p>
         </div>
