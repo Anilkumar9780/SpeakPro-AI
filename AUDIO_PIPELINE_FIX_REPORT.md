@@ -1,4 +1,4 @@
-# FlexSpeak AI — Audio Pipeline Fix Report
+# SpeakPro AI — Audio Pipeline Fix Report
 
 **Date:** 2026-12-24  
 **Scope:** Module 1 — Real-Time AI Voice Call (`frontend/src/lib/audioSessionManager.ts`, `frontend/src/app/voice/page.tsx`, `frontend/public/audio-processor.js`, `backend/speech/vad_service.py`, `backend/speech/stt_service.py`, `backend/speech/speaker_verifier.py`, `backend/speech/tts_service.py`, `backend/api/voice_ws.py`, `backend/api/v1_routes.py`, `backend/ai/ollama_client.py`)

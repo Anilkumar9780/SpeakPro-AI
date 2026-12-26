@@ -1,4 +1,4 @@
-# FlexSpeak AI — Latency Root Cause & Optimization Report
+# SpeakPro AI — Latency Root Cause & Optimization Report
 
 **Date:** 2026-12-24  
 **Scope:** Module 1 — Real-Time AI Voice Call (`backend/api/voice_ws.py`, `backend/speech/tts_service.py`, `backend/ai/ollama_client.py`, `frontend/src/app/voice/page.tsx`)

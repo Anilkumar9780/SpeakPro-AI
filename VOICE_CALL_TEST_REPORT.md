@@ -1,4 +1,4 @@
-# FlexSpeak AI — Voice Call Engineering & Final Test Report (Module 1)
+# SpeakPro AI — Voice Call Engineering & Final Test Report (Module 1)
 
 ## 1. Existing Architecture
 - **Frontend**: Next.js 15 App Router (`http://127.0.0.1:3000/voice`) with `AudioWorkletProcessor` (25ms 16kHz PCM16 streaming), `AnalyserNode` real-time waveform, sequential `AudioPlaybackQueue` with `turn_id` filtering, and WebSocket (`/ws/voice`) with automatic reconnection.

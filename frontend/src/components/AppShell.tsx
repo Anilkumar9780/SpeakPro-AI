@@ -165,14 +165,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             title="SpeakPro Home"
           >
             <BrandLogo size="md" />
-            <details className="ml-2 min-w-0 text-sm">
-              <summary className="cursor-pointer truncate">{account.profile_image && <img src={account.profile_image} alt="" referrerPolicy="no-referrer" className="mr-2 inline h-7 w-7 rounded-full" />}{account.full_name}</summary>
-              <p className="break-all">{account.email}</p>
-              <Link className="block" href="/profile">Profile</Link>
-              <Link className="block" href="/settings/security">Security</Link>
-              <button onClick={() => logout().catch(error => setAuthError(error.message))}>Logout</button>
-              {authError && <p role="alert">{authError}</p>}
-            </details>
           </Link>
         </div>
 
@@ -187,19 +179,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
-                  active
-                    ? "bg-gradient-to-r from-[#6C3BFF]/25 to-[#8B5CF6]/15 text-[#6C3BFF] dark:text-white border border-[#8B5CF6]/45 shadow-[0_0_20px_-8px_rgba(124,58,237,0.7)]"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted/70 border border-transparent"
-                }`}
+                className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${active
+                  ? "bg-gradient-to-r from-[#6C3BFF]/25 to-[#8B5CF6]/15 text-[#6C3BFF] dark:text-white border border-[#8B5CF6]/45 shadow-[0_0_20px_-8px_rgba(124,58,237,0.7)]"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted/70 border border-transparent"
+                  }`}
               >
                 {active && (
                   <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-gradient-to-b from-[#8B5CF6] to-[#29E6B2]" />
                 )}
                 <Icon
-                  className={`h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110 ${
-                    active ? "text-[#6C3BFF] dark:text-[#29E6B2]" : ""
-                  }`}
+                  className={`h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110 ${active ? "text-[#6C3BFF] dark:text-[#29E6B2]" : ""
+                    }`}
                 />
                 <span className="truncate">{item.label}</span>
               </Link>
@@ -219,9 +209,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }
               >
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    backendConnected ? "bg-emerald-500 dark:bg-[#29E6B2]" : "bg-amber-500"
-                  }`}
+                  className={`h-1.5 w-1.5 rounded-full ${backendConnected ? "bg-emerald-500 dark:bg-[#29E6B2]" : "bg-amber-500"
+                    }`}
                 />
                 {backendConnected ? "Local Ready" : "Connecting..."}
               </span>
@@ -236,9 +225,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }
               >
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    ollamaConnected ? "bg-emerald-500 dark:bg-[#29E6B2]" : "bg-rose-500"
-                  }`}
+                  className={`h-1.5 w-1.5 rounded-full ${ollamaConnected ? "bg-emerald-500 dark:bg-[#29E6B2]" : "bg-rose-500"
+                    }`}
                 />
                 {ollamaConnected ? "Connected" : "Offline"}
               </span>
@@ -277,13 +265,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2.5">
             <div className="hidden sm:flex items-center gap-2 text-[11px] px-3 py-1.5 rounded-full border border-border bg-muted/50 backdrop-blur-md">
               <span
-                className={`h-2 w-2 rounded-full ${
-                  backendConnected && ollamaConnected
-                    ? "bg-emerald-500 dark:bg-[#29E6B2] animate-pulse"
-                    : backendConnected
-                      ? "bg-amber-500"
-                      : "bg-rose-500"
-                }`}
+                className={`h-2 w-2 rounded-full ${backendConnected && ollamaConnected
+                  ? "bg-emerald-500 dark:bg-[#29E6B2] animate-pulse"
+                  : backendConnected
+                    ? "bg-amber-500"
+                    : "bg-rose-500"
+                  }`}
               />
               <span className="text-muted-foreground font-medium">
                 {backendConnected && ollamaConnected
@@ -327,7 +314,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <span className="text-xs font-semibold max-w-[120px] truncate">{account.full_name}</span>
             </Link>
             <button
-              onClick={() => logout().catch(() => {})}
+              onClick={() => logout().catch(() => { })}
               className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-border bg-muted/40 hover:bg-rose-500/15 hover:border-rose-500/40 hover:text-rose-400 text-xs font-medium transition-colors"
               aria-label="Log out"
               title="Log out"
@@ -366,11 +353,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       key={item.href}
                       href={item.href}
                       onClick={() => setMobileOpen(false)}
-                      className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
-                        active
-                          ? "bg-[#6C3BFF]/20 text-[#6C3BFF] dark:text-white border border-[#8B5CF6]/40"
-                          : "text-muted-foreground hover:bg-muted"
-                      }`}
+                      className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${active
+                        ? "bg-[#6C3BFF]/20 text-[#6C3BFF] dark:text-white border border-[#8B5CF6]/40"
+                        : "text-muted-foreground hover:bg-muted"
+                        }`}
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0" />
                       <span className="truncate">{item.label}</span>

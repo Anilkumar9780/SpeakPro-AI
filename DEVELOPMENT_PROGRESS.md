@@ -1,4 +1,4 @@
-# FlexSpeak AI - Development Progress
+# SpeakPro AI - Development Progress
 
 ## Hardware Detection (Host Machine)
 - **CPU**: AMD Ryzen 5 8645HS w/ Radeon 760M Graphics (6 cores, 12 threads)

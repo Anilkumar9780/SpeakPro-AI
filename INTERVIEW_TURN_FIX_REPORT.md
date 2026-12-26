@@ -1,4 +1,4 @@
-# FlexSpeak AI — AI Interview Turn, Caption Sync & UI Cleanup Report
+# SpeakPro AI — AI Interview Turn, Caption Sync & UI Cleanup Report
 
 **Date:** 2026-12-24  
 **Scope:** AI Interview Live Session Module (`backend/services/interview_turn_manager.py`, `backend/speech/turn_detector.py`, `backend/services/ai_interview_service.py`, `backend/api/ai_interview_routes.py`, `frontend/src/lib/speechCaptionSync.ts`, `frontend/src/app/ai-interview/session/[id]/page.tsx`)

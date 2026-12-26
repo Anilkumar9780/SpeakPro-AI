@@ -1,4 +1,4 @@
-# FlexSpeak AI — Product Roadmap (Future Modules)
+# SpeakPro AI — Product Roadmap (Future Modules)
 
 > **Note**: Module 1 (Real-Time AI Voice Conversation) is the current active focus. Modules 2–11 below are planned future modules and are **not** to be implemented until Module 1 is approved.
 

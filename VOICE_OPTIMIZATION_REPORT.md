@@ -1,4 +1,4 @@
-# FlexSpeak AI — Voice Optimization Report
+# SpeakPro AI — Voice Optimization Report
 
 ## 1. Original Problems & Identified Root Causes
 1. **Robotic / Unnatural Voice Transitions**:

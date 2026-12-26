@@ -1,4 +1,4 @@
-# FlexSpeak AI — Real-Time Voice Architecture (Module 1)
+# SpeakPro AI — Real-Time Voice Architecture (Module 1)
 
 ## End-to-End Streaming Pipeline
 ```

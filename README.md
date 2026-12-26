@@ -1,6 +1,6 @@
-# FlexSpeak AI
+# SpeakPro AI
 
-**FlexSpeak AI** is a private, 100% local AI-powered English Communication Coach, speaking partner, and interview trainer built for Hindi-speaking software developers on Windows 10/11.
+**SpeakPro AI** is a private, 100% local AI-powered English Communication Coach, speaking partner, and interview trainer built for Hindi-speaking software developers on Windows 10/11.
 
 ## Features
 - **Real-Time AI Voice Call**: Hands-free WebSocket voice calls with live waveform, animated orb, barge-in interruption, mic/speaker selection, silence detection, speaking speed control, and real STT/LLM/TTS latency metrics.
@@ -20,7 +20,7 @@
 ## Quick Start (Windows)
 1. Run `setup.bat` to create `.venv`, install dependencies, initialize SQLite, and pull `qwen2.5:3b` via Ollama.
 2. Run `start.bat` to start Ollama, FastAPI (`127.0.0.1:8000`), and Next.js (`http://localhost:3000`).
-3. Run `stop.bat` to safely stop all FlexSpeak AI processes.
+3. Run `stop.bat` to safely stop all SpeakPro AI processes.
 
 ## Model Download Instructions
 ```bat

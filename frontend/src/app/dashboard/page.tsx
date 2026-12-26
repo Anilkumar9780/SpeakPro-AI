@@ -92,7 +92,7 @@ export default function DashboardPage() {
         setAccountName(user.full_name.split(/\s+/)[0]);
         setAccountAvatar(user.profile_image || null);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
   const [period, setPeriod] = useState<"daily" | "weekly" | "monthly">("weekly");
   const [data, setData] = useState<DashboardResponse | null>(null);
@@ -240,11 +240,10 @@ export default function DashboardPage() {
               <button
                 key={p}
                 onClick={() => setPeriod(p)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg capitalize transition-all ${
-                  period === p
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg capitalize transition-all ${period === p
                     ? "bg-[#6C3BFF] text-white shadow-[0_0_16px_-4px_rgba(124,58,237,0.8)]"
                     : "text-muted-foreground hover:text-foreground"
-                }`}
+                  }`}
               >
                 {p}
               </button>

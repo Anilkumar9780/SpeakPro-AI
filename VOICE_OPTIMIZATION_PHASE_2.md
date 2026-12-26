@@ -1,4 +1,4 @@
-# FlexSpeak AI — Voice Optimization Phase 2 Report
+# SpeakPro AI — Voice Optimization Phase 2 Report
 
 ## 1. Hardware & Baseline Configuration
 - **CPU**: AMD Ryzen 5 8645HS (6 cores, 12 threads) | **RAM**: 15.23 GB

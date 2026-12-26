@@ -1,4 +1,4 @@
-# FlexSpeak AI — AI Interview Module Implementation Report
+# SpeakPro AI — AI Interview Module Implementation Report
 
 **Date:** 2026-12-24  
 **Module:** Dedicated **AI Interview** (`/ai-interview`)  

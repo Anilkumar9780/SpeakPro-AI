@@ -1,4 +1,4 @@
-# FlexSpeak AI — Interview Startup & Fullscreen Fix Report
+# SpeakPro AI — Interview Startup & Fullscreen Fix Report
 
 **Date:** 2026-12-24  
 **Scope:** AI Interview Live Session Startup, State Machine, Timer, Audio/Caption Decoupling & Native Browser Fullscreen

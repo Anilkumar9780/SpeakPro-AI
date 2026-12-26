@@ -1,4 +1,4 @@
-# FlexSpeak AI — Microphone Pipeline Debug Report
+# SpeakPro AI — Microphone Pipeline Debug Report
 
 **Date:** 2026-12-24  
 **Scope:** Module 1 — Real-Time AI Voice Call (`frontend/public/audio-processor.js`, `frontend/src/app/voice/page.tsx`, `backend/api/voice_ws.py`, `backend/speech/vad_service.py`, `backend/speech/stt_service.py`)
@@ -88,7 +88,7 @@ All services are running locally:
 
 1. Open `http://localhost:3000/voice` in your browser and allow microphone permission if prompted.
 2. Expand **Developer Diagnostics**.
-3. Click **Test Mic (5s)** and speak a sentence (e.g., *"Hello, I am testing my microphone on FlexSpeak AI"*). Verify:
+3. Click **Test Mic (5s)** and speak a sentence (e.g., *"Hello, I am testing my microphone on SpeakPro AI"*). Verify:
    - The level meter moves, playback sounds clear, and the recognized transcript appears.
 4. Click **Start Voice Call** and wait for Alex's greeting to finish.
 5. Speak naturally into your microphone and check **Developer Diagnostics**:

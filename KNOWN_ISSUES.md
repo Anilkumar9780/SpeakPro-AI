@@ -1,4 +1,4 @@
-# FlexSpeak AI — Known Issues & Limitations (Module 1)
+# SpeakPro AI — Known Issues & Limitations (Module 1)
 
 1. **Kokoro-ONNX Runs on CPU (`onnxruntime`)**:
    - Currently `kokoro-onnx` synthesizes on CPU, which takes ~1.5–4s per phrase depending on sentence length. Switching `onnxruntime` to `onnxruntime-gpu` (CUDA) or using shorter phrases reduces TTFA further.

@@ -3,7 +3,7 @@
 ## 1. Connecting Mobile App to Your Windows Laptop (Mode 1)
 1. Start the backend on your laptop via `start.bat` (or `uvicorn backend.main:app --host 0.0.0.0 --port 8000` when you explicitly enable LAN access).
 2. Open **Settings** on the Web UI (`http://localhost:3000/settings`) and click **Generate Pairing Code**.
-3. Open **FlexSpeak AI** on Android/iOS → **Profile → AI Server Connection**.
+3. Open **SpeakPro AI** on Android/iOS → **Profile → AI Server Connection**.
 4. Enter your laptop's LAN URL (e.g. `http://192.168.1.25:8000`) and the 6-character pairing code (or paste the QR payload).
 5. Your mobile device receives a signed device token stored in `expo-secure-store`. Ollama stays bound to `127.0.0.1:11434` on your laptop and is never exposed directly to the network.
 

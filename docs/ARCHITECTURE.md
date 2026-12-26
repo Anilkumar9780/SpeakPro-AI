@@ -1,7 +1,7 @@
-# FlexSpeak AI - Architecture Documentation
+# SpeakPro AI - Architecture Documentation
 
 ## System Overview
-FlexSpeak AI runs 100% locally on Windows 10/11, binding all services to `127.0.0.1` with zero external telemetry or paid APIs.
+SpeakPro AI runs 100% locally on Windows 10/11, binding all services to `127.0.0.1` with zero external telemetry or paid APIs.
 
 ```
 [Next.js 15 App Router (localhost:3000)]
