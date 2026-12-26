@@ -60,17 +60,14 @@ export function MobileFaqFooterSection() {
   return (
     <>
       {/* TESTIMONIALS: WHAT OUR USERS SAY */}
-      <section className="py-16 md:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10">
+      <section className="py-5 md:py-5 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10">
         <PageReveal className="text-center max-w-2xl mx-auto space-y-2.5">
-          <span className="inline-flex items-center px-3 py-1 rounded-full bg-violet-100 text-[#6C3BFF] text-[11px] font-bold uppercase tracking-widest">
+          <span className="flex items-center w-[200px] mx-auto justify-center px-3 py-1 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white text-[11px] font-bold uppercase tracking-widest">
             What Our Users Say
           </span>
           <h2 className="text-3xl sm:text-4xl font-extrabold text-[#0B1026] tracking-tight">
             Real people. Real results.
           </h2>
-          <p className="text-xs text-slate-500">
-            Sample learner feedback preview illustrating typical goals and outcomes.
-          </p>
         </PageReveal>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 relative">
@@ -98,23 +95,16 @@ export function MobileFaqFooterSection() {
 
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">&ldquo;{t.quote}&rdquo;</p>
               </div>
-
-              {idx < TESTIMONIALS.length - 1 && (
-                <ArrowRight
-                  aria-hidden="true"
-                  className="hidden md:block absolute -right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-violet-300 z-10 pointer-events-none"
-                />
-              )}
             </PageReveal>
           ))}
         </div>
       </section>
 
       {/* SPLIT FAQ SECTION */}
-      <section id="faq" className="py-16 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto">
+      <section id="faq" className="py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
           <PageReveal className="lg:col-span-5 space-y-4">
-            <span className="inline-flex items-center px-3 py-1 rounded-full bg-violet-100 text-[#6C3BFF] text-[11px] font-bold uppercase tracking-widest">
+            <span className="inline-flex items-center px-3 py-1 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white text-[11px] font-bold uppercase tracking-widest">
               Frequently Asked Questions
             </span>
             <h2 className="text-3xl font-extrabold text-[#0B1026] tracking-tight leading-tight">
@@ -162,9 +152,9 @@ export function MobileFaqFooterSection() {
       </section>
 
       {/* DARK PURPLE WAVE FINAL CTA BANNER */}
-      <section className="py-10 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto">
+      <section className="py-5 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
         <PageReveal
-          className="relative rounded-3xl overflow-hidden text-white p-8 sm:p-10 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-6"
+          className="relative rounded-3xl overflow-hidden text-white p-4 sm:p-5 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-6"
           style={{
             backgroundImage: "url('/dark-wave-banner-bg.png')",
             backgroundSize: "cover",

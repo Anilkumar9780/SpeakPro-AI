@@ -31,10 +31,10 @@ export function AnalyticsAndPricingSection() {
   return (
     <>
       {/* PROGRESS & ANALYTICS SHOWCASE */}
-      <section className="py-16 md:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
-        <PageReveal className="rounded-3xl bg-gradient-to-br from-violet-100/70 via-white to-purple-50 border border-violet-100 p-6 sm:p-10 shadow-sm grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+      <section className="py-6 md:py-2 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+        <PageReveal className="rounded-3xl bg-gradient-to-r from-[#e0d5ff] to-[#e7ddff] border-violet-100 p-6 sm:p-10 shadow-sm grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-4 space-y-4">
-            <span className="inline-flex items-center px-3 py-1 rounded-full bg-violet-100 text-[#6C3BFF] text-[10px] font-bold uppercase tracking-wider">
+            <span className="inline-flex items-center px-3 py-1 rounded-full   bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white text-[10px] font-bold uppercase tracking-wider">
               Track Progress
             </span>
             <h2 className="text-3xl font-extrabold text-[#0B1026] tracking-tight leading-tight">
@@ -114,17 +114,14 @@ export function AnalyticsAndPricingSection() {
       </section>
 
       {/* PRICING */}
-      <section id="pricing" className="py-16 md:py-20 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto space-y-10">
+      <section id="pricing" className="py-16 md:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10">
         <PageReveal className="text-center max-w-2xl mx-auto space-y-2.5">
-          <div className="text-[11px] font-bold uppercase tracking-widest text-[#6C3BFF]">
+          <div className="flex items-center  w-[200px] mx-auto justify-center px-3 py-1 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white text-[11px] font-bold uppercase tracking-widest">
             Flexible Pricing
           </div>
           <h2 className="text-3xl sm:text-4xl font-extrabold text-[#0B1026] tracking-tight">
             Choose a plan that grows with you.
           </h2>
-          <p className="text-sm text-slate-600">
-            Run locally for free today. Paid cloud/sync plans below are proposed introductory tiers.
-          </p>
         </PageReveal>
 
         {waitlistMsg && (
@@ -140,26 +137,24 @@ export function AnalyticsAndPricingSection() {
             return (
               <PageReveal key={plan.id} delay={idx * 0.06} className="flex">
                 <div
-                  className={`w-full rounded-3xl p-7 flex flex-col justify-between gap-6 transition-all ${
-                    isEnterprise
-                      ? "bg-[#0B1026] text-white border border-white/10 shadow-2xl"
-                      : isPro
+                  className={`w-full rounded-3xl p-7 flex flex-col justify-between gap-6 transition-all ${isEnterprise
+                    ? "bg-[#0B1026] text-white border border-white/10 shadow-2xl"
+                    : isPro
                       ? "bg-white text-[#0B1026] border-2 border-[#6C3BFF] shadow-xl shadow-[#6C3BFF]/15"
                       : "bg-white text-[#0B1026] border border-violet-100 shadow-sm"
-                  }`}
+                    }`}
                 >
                   <div className="space-y-4">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-lg font-bold">{plan.name}</h3>
                       {plan.badge && (
                         <span
-                          className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
-                            isPro
-                              ? "bg-[#6C3BFF] text-white"
-                              : isEnterprise
+                          className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${isPro
+                            ? "bg-[#6C3BFF] text-white"
+                            : isEnterprise
                               ? "bg-white/10 text-slate-200"
                               : "bg-violet-50 text-[#6C3BFF]"
-                          }`}
+                            }`}
                         >
                           {plan.badge}
                         </span>
@@ -177,9 +172,8 @@ export function AnalyticsAndPricingSection() {
                       {plan.features.map((feat) => (
                         <li key={feat} className="flex items-start gap-2 text-xs">
                           <Check
-                            className={`h-4 w-4 shrink-0 ${
-                              isEnterprise ? "text-[#29E6B2]" : "text-[#6C3BFF]"
-                            }`}
+                            className={`h-4 w-4 shrink-0 ${isEnterprise ? "text-[#29E6B2]" : "text-[#6C3BFF]"
+                              }`}
                           />
                           <span className={isEnterprise ? "text-slate-200" : "text-slate-700"}>{feat}</span>
                         </li>
@@ -195,13 +189,12 @@ export function AnalyticsAndPricingSection() {
                           `${plan.name} waitlist noted! Paid billing is not active yet—enjoy full local practice free today.`
                         )
                       }
-                      className={`w-full py-2.5 rounded-full text-xs font-semibold transition-all ${
-                        isPro
-                          ? "bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white shadow-md shadow-[#6C3BFF]/30"
-                          : isEnterprise
+                      className={`w-full py-2.5 rounded-full text-xs font-semibold transition-all ${isPro
+                        ? "bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white shadow-md shadow-[#6C3BFF]/30"
+                        : isEnterprise
                           ? "bg-white/10 hover:bg-white/20 text-white border border-white/15"
                           : "bg-violet-50 hover:bg-violet-100 text-[#0B1026] border border-violet-200"
-                      }`}
+                        }`}
                     >
                       <Sparkles className="h-3.5 w-3.5 inline mr-1" />
                       {plan.ctaLabel}

@@ -39,11 +39,11 @@ const STEPS = [
 ];
 
 const SITUATIONS = [
-  { title: "Job Interviews", desc: "Technical & HR prep", icon: Briefcase, bg: "bg-blue-100 text-blue-600" },
-  { title: "Business Meetings", desc: "Standups & updates", icon: Users, bg: "bg-emerald-100 text-emerald-600" },
-  { title: "Daily Conversations", desc: "Natural small talk", icon: MessageSquare, bg: "bg-violet-100 text-[#6C3BFF]" },
-  { title: "Presentations", desc: "Clear storytelling", icon: Globe, bg: "bg-amber-100 text-amber-600" },
-  { title: "Education & Exams", desc: "Structured speaking", icon: GraduationCap, bg: "bg-indigo-100 text-indigo-600" },
+  { line1: "Job", line2: "Interviews", icon: Briefcase, bg: "bg-blue-100 text-blue-600" },
+  { line1: "Business", line2: "Meetings", icon: Users, bg: "bg-emerald-100 text-emerald-600" },
+  { line1: "Daily", line2: "Conversations", icon: MessageSquare, bg: "bg-violet-100 text-[#6C3BFF]" },
+  { line1: "Travel", line2: "Presentations", icon: Globe, bg: "bg-amber-100 text-amber-600" },
+  { line1: "Education", line2: "& Exams", icon: GraduationCap, bg: "bg-indigo-100 text-indigo-600" },
 ];
 
 export function CoachesAndBeforeAfterSection() {
@@ -55,7 +55,7 @@ export function CoachesAndBeforeAfterSection() {
           {/* Left: Heading + 3 Step Cards */}
           <div className="lg:col-span-9 space-y-8 pb-8 lg:pb-14">
             <PageReveal className="text-center lg:text-left space-y-2.5">
-              <span className="flex items-center w-[300px] mx-auto justify-center px-3 py-1 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white text-[11px] font-bold uppercase tracking-widest">
+              <span className="flex items-center w-[260px] mx-auto justify-center px-3 py-1 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white text-[11px] font-bold uppercase tracking-widest">
                 Get Started in 3 Simple Steps
               </span>
               <h2 className="flex items-center justify-center text-3xl sm:text-4xl font-extrabold text-[#0B1026] tracking-tight">
@@ -104,7 +104,7 @@ export function CoachesAndBeforeAfterSection() {
       {/* SITUATIONS ROW */}
       <section className="pt-8 pb-16 md:pb-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-8 border-t border-violet-100/70">
         <PageReveal className="text-center max-w-2xl mx-auto space-y-2">
-          <span className="flex items-center w-[300px] mx-auto justify-center px-3 py-1 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white text-[11px] font-bold uppercase tracking-widest">
+          <span className="flex items-center w-[250px] mx-auto justify-center px-3 py-1 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white text-[11px] font-bold uppercase tracking-widest">
             Built For Every Scenario
           </span>
           <h2 className="flex items-center justify-center text-3xl sm:text-4xl font-extrabold text-[#0B1026] tracking-tight">
@@ -112,22 +112,25 @@ export function CoachesAndBeforeAfterSection() {
           </h2>
         </PageReveal>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 relative">
-          {SITUATIONS.map(({ title, desc, icon: Icon, bg }, idx) => (
-            <PageReveal key={title} delay={idx * 0.04} className="relative flex">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-6 relative">
+          {SITUATIONS.map(({ line1, line2, icon: Icon, bg }, idx) => (
+            <PageReveal key={line1} delay={idx * 0.04} className="relative flex">
               <Link
                 href="/voice"
-                className="w-full h-full rounded-2xl bg-white border border-violet-100 hover:border-[#6C3BFF]/45 p-5 shadow-sm hover:shadow-md flex flex-col items-center text-center gap-2.5 transition-all hover:-translate-y-0.5"
+                className="w-full h-full rounded-2xl bg-white border border-violet-100 p-6 hover:border-[#6C3BFF]/40 flex flex-col items-center justify-center text-center gap-3 shadow-sm hover:shadow-md transition-all hover:-translate-y-0.5"
               >
-                <div className={`h-11 w-11 rounded-xl flex items-center justify-center ${bg}`}>
-                  <Icon className="h-5 w-5" />
+                <div className={`h-12 w-12 rounded-2xl flex items-center justify-center ${bg} hover:scale-110 transition-transform duration-300`}>
+                  <Icon className="h-6 w-6" />
                 </div>
-                <div className="text-[15px] font-bold text-[#0B1026]">{title}</div>
+                <div className="text-[15px] font-bold text-[#0B1026] leading-snug">
+                  <span className="block">{line1}</span>
+                  <span className="block">{line2}</span>
+                </div>
               </Link>
               {idx < SITUATIONS.length - 1 && (
                 <ArrowRight
                   aria-hidden="true"
-                  className="hidden font-bold  md:block absolute -right-4 top-1/2 -translate-y-1/2 h-6 w-6 text-violet-400 z-10"
+                  className="hidden font-bold md:block absolute -right-6 top-1/2 -translate-y-1/2 h-5 w-7 text-violet-400 z-10 pointer-events-none"
                 />
               )}
             </PageReveal>

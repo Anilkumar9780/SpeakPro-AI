@@ -68,7 +68,7 @@ export function FeaturesAndInterviewSection() {
       {/* FEATURES GRID (Light lavender/white) */}
       <section id="features" className="py-16 md:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10">
         <PageReveal className="text-center max-w-2xl mx-auto space-y-2.5">
-          <div className="flex items-center w-[300px] mx-auto justify-center px-3 py-1 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white text-[11px] font-bold uppercase tracking-widest">
+          <div className="flex items-center w-[250px] mx-auto justify-center px-3 py-1 rounded-full bg-gradient-to-r from-[#6C3BFF] to-[#8B5CF6] text-white text-[11px] font-bold uppercase tracking-widest">
             Why Choose SpeakPro
           </div>
           <h2 className="text-3xl sm:text-4xl font-extrabold text-[#0B1026] tracking-tight">

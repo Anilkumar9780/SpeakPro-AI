@@ -231,7 +231,7 @@ export function HeroAndDemoSection() {
         </div>
 
         {/* Trust / Ecosystem Pill Bar */}
-        <div className="rounded-2xl bg-white/85 backdrop-blur-md border  border-violet-100 shadow-sm px-6 py-4 flex flex-col md:flex-row items-center justify-center gap-4 md:gap-10">
+        <div className="rounded-2xl w-[90%] mx-auto bg-white/85 backdrop-blur-md border  border-violet-100 shadow-sm px-6 py-4 flex flex-col md:flex-row items-center justify-center gap-4 md:gap-10">
           <span className="text-sm font-bold whitespace-nowrap">
             Prepare for interviews at top teams
           </span>
