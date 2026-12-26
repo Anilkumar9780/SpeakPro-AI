@@ -33,18 +33,12 @@ def test_conversation_state_updates_and_corrections() -> None:
     st = ConversationState()
     update_state_after_user_turn(st, "I am a frontend developer working on React.")
     assert st.user_profession == "Frontend Developer"
-    assert st.current_topic == "Software Development"
-    assert st.subtopic == "React"
-
-    # Topic change
+    assert st.current_topic == "Free Conversation"
     update_state_after_user_turn(st, "Wait, let's talk about cricket.")
-    assert st.current_topic == "Sports"
-    assert "Software Development" in st.previous_topics
-
-    # Explicit correction
+    assert st.current_topic == "cricket"
+    assert "Free Conversation" in st.previous_topics
     update_state_after_user_turn(st, "Actually, I meant Next.js instead of plain React.")
-    assert st.current_topic == "Software Development"
-    assert st.subtopic == "Next.js"
+    assert st.current_topic == "cricket"
     assert any(f.startswith("Latest:") for f in st.known_facts)
 
     update_state_after_ai_turn(st, "What kind of Next.js performance issues did you hit?")
@@ -139,3 +133,22 @@ def test_50_turn_real_ollama_conversation_stability() -> None:
         assert (rss_end - rss_start) < 150 * 1024 * 1024
 
     asyncio.run(_run_50_turns())
+
+def test_topic_switches_and_local_context():
+    from backend.ai.conversation_engine import requested_topic, RANDOM, similar
+    for phrase in ("Let's talk about something else.", "I am bored with this topic.", "Ask me something interesting."):
+        assert requested_topic(phrase) == RANDOM
+    assert requested_topic("Change the topic to cricket.") == "cricket"
+    assert requested_topic("Can we discuss business now?") == "business"
+    assert requested_topic("Let's discuss movies instead.") == "movies"
+    assert requested_topic("We watched movies on our trip to India.") is None
+    first = ConversationState(current_topic="Cricket")
+    update_state_after_user_turn(first, "My friend makes movies about players.")
+    assert first.current_topic == "Cricket"
+    update_state_after_user_turn(first, "Explain in Hindi.")
+    assert first.current_topic == "Cricket"
+    update_state_after_user_turn(first, "Let's talk about travel.")
+    assert first.current_topic == "travel" and first.selected_topic == "Cricket"
+    assert "players" not in first.to_prompt_context()
+    assert not ConversationState().candidate_answers
+    assert similar("Who is your favorite player?", "Tell me your favourite player?")

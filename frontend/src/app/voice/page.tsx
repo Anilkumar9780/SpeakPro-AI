@@ -68,14 +68,16 @@ const AI_VOICES = [
   { value: "am_michael", label: "Michael" },
 ];
 
-const TOPIC_SUGGESTIONS = [
-  "Daily Life",
-  "Job Interviews",
-  "Office Meetings",
-  "Travel & Culture",
-  "Technology & Career",
-  "Small Talk & Confidence",
-];
+const TOPIC_GROUPS = {
+  General: ["Daily Life", "Family", "Friendship", "Hobbies", "Childhood", "Personal Experiences"],
+  Entertainment: ["Movies", "Music", "Cricket", "Football", "Gaming", "Social Media"],
+  "Travel and lifestyle": ["Travel", "Food", "Fitness", "Fashion", "Culture", "Shopping"],
+  "Business and career": ["Entrepreneurship", "Startup Ideas", "Marketing", "Freelancing", "Leadership", "Workplace Communication", "Job Interviews"],
+  Technology: ["Artificial Intelligence", "Software Development", "Cybersecurity", "Robotics", "Future Technology"],
+  Knowledge: ["Science", "Space", "History", "Geography", "Education", "Environment", "Psychology"],
+  "Personal development": ["Confidence", "Communication", "Motivation", "Productivity", "Time Management", "Public Speaking"],
+  Other: ["Random Interesting Topic", "Free Conversation", "Custom Topic"],
+};
 
 function estimateWavDurationSec(wavBase64: string): number {
   try {
@@ -117,7 +119,11 @@ export default function VoiceCoachPage() {
 
   // Preferences (loaded from localStorage / app settings)
   const [mode, setMode] = useState("friendly");
-  const [topic, setTopic] = useState("Daily Life");
+  const [topic, setTopic] = useState("Free Conversation");
+  const [activeTopic, setActiveTopic] = useState("");
+  const [topicOpen, setTopicOpen] = useState(false);
+  const [topicQuery, setTopicQuery] = useState("");
+  const topicInput = useRef<HTMLInputElement>(null);
   const [correctionMode, setCorrectionMode] = useState<CorrectionMode>("conversation");
   const [aiVoice, setAiVoice] = useState("af_heart");
   const [showHindi, setShowHindi] = useState(true);
@@ -160,6 +166,8 @@ export default function VoiceCoachPage() {
   const isPlayingQueueRef = useRef(false);
 
   // Caption sync refs
+  const completedTurn = useRef<number | null>(null);
+  const drainedTurn = useRef<number | null>(null);
   const pendingCaptionRef = useRef<string>("");
   const shownWordsCountRef = useRef<number>(0);
   const captionTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -259,6 +267,15 @@ export default function VoiceCoachPage() {
     stopCaptionProgression(true);
   }, [stopCaptionProgression]);
 
+  const finishTurn = useCallback((tid: number) => {
+    if (tid !== activeTurnIdRef.current || completedTurn.current !== tid || drainedTurn.current !== tid) return;
+    completedTurn.current = null;
+    setCallState("listening");
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "ai_playback_ended", turn_id: tid }));
+    }
+  }, []);
+
   const playNextInQueue = useCallback(
     (chunkDurationSec = 0) => {
       if (!callActiveRef.current) {
@@ -285,8 +302,8 @@ export default function VoiceCoachPage() {
               clearInterval(captionTimerRef.current);
               captionTimerRef.current = null;
             }
-            setCallState((curr) => (curr === "speaking" ? "listening" : curr));
-            wsRef.current?.send(JSON.stringify({ type: "ai_playback_ended", turn_id: tid }));
+            drainedTurn.current = tid;
+            finishTurn(tid);
           }
         );
         if (drained) return;
@@ -297,11 +314,11 @@ export default function VoiceCoachPage() {
         if (pendingCaptionRef.current.trim()) {
           setCaptionText(pendingCaptionRef.current.trim());
         }
-        setCallState((curr) => (curr === "speaking" ? "listening" : curr));
-        wsRef.current?.send(JSON.stringify({ type: "ai_playback_ended", turn_id: tid }));
+        drainedTurn.current = tid;
+        finishTurn(tid);
       });
     },
-    [advanceCaptionsForPlayback, clearAudioQueue]
+    [advanceCaptionsForPlayback, clearAudioQueue, finishTurn]
   );
 
   const drawWaveform = useCallback(() => {
@@ -405,6 +422,8 @@ export default function VoiceCoachPage() {
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) return;
       setCallState(isReconnect ? "reconnecting" : "connecting");
 
+      completedTurn.current = null;
+      drainedTurn.current = null;
       const ws = new WebSocket(`${WS_BASE}/ws/voice`);
       audioSessionManager.registerWebSocket(ws);
       wsRef.current = ws;
@@ -429,6 +448,13 @@ export default function VoiceCoachPage() {
 
       ws.onmessage = (event) => {
         const msg = JSON.parse(event.data);
+        if (ws !== wsRef.current) return;
+        if (msg.type === "topic_update" || msg.type === "config_ack") {
+          if (msg.topic) {
+            setActiveTopic(msg.topic);
+            prefs.topic = msg.topic;
+          }
+        }
         if (msg.type === "config_ack") {
           setCallState("listening");
         } else if (msg.type === "status") {
@@ -444,8 +470,7 @@ export default function VoiceCoachPage() {
             activeTurnIdRef.current = msg.turn_id;
             stopCaptionProgression(true);
           }
-          // Buffer text internally — captions only reveal once audio playback actually starts!
-          pendingCaptionRef.current += msg.token;
+          // Captions are populated only by their corresponding WAV frames.
         } else if (msg.type === "barge_in_ack") {
           if (msg.turn_id !== undefined) activeTurnIdRef.current = msg.turn_id;
           clearAudioQueue();
@@ -460,9 +485,6 @@ export default function VoiceCoachPage() {
             clearAudioQueue();
             activeTurnIdRef.current = turnId;
           }
-          if (msg.text && !pendingCaptionRef.current.includes(msg.text)) {
-            pendingCaptionRef.current = `${pendingCaptionRef.current} ${msg.text}`.trim();
-          }
           if (msg.audio_base64) {
             const chunkDur = estimateWavDurationSec(msg.audio_base64);
             const accepted = audioSessionManager.acceptChunk({
@@ -473,11 +495,15 @@ export default function VoiceCoachPage() {
               audioBase64: msg.audio_base64,
             });
             if (accepted) {
+              drainedTurn.current = null;
+              pendingCaptionRef.current = [pendingCaptionRef.current, msg.text].filter(Boolean).join(" ");
               playNextInQueue(chunkDur);
             }
           }
         } else if (msg.type === "ai_complete") {
           if (msg.turn_id !== undefined && msg.turn_id < activeTurnIdRef.current) return;
+          completedTurn.current = msg.turn_id;
+          finishTurn(msg.turn_id);
           if (msg.text && !pendingCaptionRef.current.trim()) {
             pendingCaptionRef.current = msg.text;
           }
@@ -631,6 +657,8 @@ export default function VoiceCoachPage() {
     } catch {
       // ignore storage quota errors
     }
+    setActiveTopic(cleanedTopic);
+    setTopicOpen(false);
     setTopic(cleanedTopic);
     setSetupOpen(false);
     startCallWithPrefs(prefs);
@@ -676,7 +704,7 @@ export default function VoiceCoachPage() {
             </div>
             <div className="min-w-0">
               <div className="text-sm font-bold leading-tight">Alex</div>
-              <div className="text-xs text-muted-foreground truncate">{topic}</div>
+              <div className="text-xs text-muted-foreground truncate" title={activeTopic || topic}>{activeTopic || topic}</div>
             </div>
           </div>
 
@@ -936,21 +964,46 @@ export default function VoiceCoachPage() {
                 </label>
 
                 {/* 2. Topic */}
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-semibold text-foreground/90">Topic</span>
-                  <input
-                    list="voice-topic-suggestions"
-                    value={topic}
-                    onChange={(e) => setTopic(e.target.value)}
-                    placeholder="Daily Life"
+                <div className="relative space-y-1.5" onBlur={event => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) setTopicOpen(false);
+                }} onKeyDown={event => {
+                  if (event.key === "Escape") {
+                    event.stopPropagation();
+                    setTopicOpen(false);
+                  }
+                }}>
+                  <label htmlFor="voice-topic" className="text-xs font-semibold text-foreground/90">Topic</label>
+                  <input id="voice-topic" ref={topicInput} value={topic} maxLength={255}
+                    autoComplete="off" placeholder="Search or type your own topic"
+                    onFocus={event => {
+                      event.target.select();
+                      setTopicQuery("");
+                      setTopicOpen(true);
+                    }}
+                    onClick={() => setTopicOpen(true)}
+                    onChange={event => {
+                      setTopic(event.target.value);
+                      setTopicQuery(event.target.value.toLowerCase().trim());
+                      setTopicOpen(true);
+                    }}
                     className="w-full rounded-xl border border-border bg-muted/40 dark:bg-white/5 px-3.5 py-2.5 text-sm focus:border-[#8B5CF6] focus:outline-none"
                   />
-                  <datalist id="voice-topic-suggestions">
-                    {TOPIC_SUGGESTIONS.map((t) => (
-                      <option key={t} value={t} />
-                    ))}
-                  </datalist>
-                </label>
+                  {topicOpen && <div className="absolute z-30 max-h-52 w-full overflow-auto rounded-xl border border-border bg-background p-2 shadow-lg empty:hidden">
+                    {Object.entries(TOPIC_GROUPS).map(([group, options]) => {
+                      const matches = options.filter(item => (group + " " + item).toLowerCase().includes(topicQuery));
+                      return matches.length ? <div key={group} role="group" aria-label={group}>
+                        <div className="px-2 pt-2 text-xs font-semibold text-muted-foreground">{group}</div>
+                        {matches.map(item => <button type="button" key={item}
+                          className="block w-full rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted focus:bg-muted"
+                          onClick={() => {
+                            setTopic(item === "Custom Topic" ? "" : item);
+                            topicInput.current?.focus();
+                            setTopicOpen(false);
+                          }}>{item}</button>)}
+                      </div> : null;
+                    })}
+                  </div>}
+                </div>
 
                 {/* 3. Coaching Mode */}
                 <label className="block space-y-1.5">

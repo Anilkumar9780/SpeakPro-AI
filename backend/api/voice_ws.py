@@ -40,10 +40,10 @@ from backend.database.models import (
     MistakeRecord,
     UserProfile,
 )
-from backend.memory.memory_service import build_relevant_memory_context
+
 from backend.orchestration.model_manager import model_manager
 from backend.orchestration.orchestrator import TaskPriority, ai_orchestrator
-from backend.prompts.coach_prompts import build_coach_system_prompt
+from backend.ai.conversation_engine import FREE, RANDOM, random_topic, stream_reply
 from backend.speech.speaker_verifier import speaker_verifier
 from backend.speech.stt_service import stt_service
 from backend.speech.tts_service import tts_service
@@ -51,15 +51,6 @@ from backend.speech.turn_detector import is_thought_incomplete
 from backend.speech.vad_service import AdaptiveSmartVAD
 
 ws_router = APIRouter()
-
-GREETINGS_BY_MODE: dict[str, str] = {
-    "friendly": "Hey! How was your day?",
-    "free": "Hey! How was your day?",
-    "professional": "Hey! How's work going today?",
-    "interview": "Hi! Thanks for joining. Tell me a bit about yourself and what you've been building lately.",
-    "teacher": "Hey! Ready for some English practice? What would you like to talk about today?",
-    "random": "Hey! Random question for you: if you could build any app in a weekend, what would it be?",
-}
 
 _SENTENCE_SPLIT_RE = re.compile(r"(.+?(?:[.!?](?:\s|$)|[,;:](?=\s)|\n))", re.DOTALL)
 
@@ -90,25 +81,6 @@ def _pop_speakable_phrase(buffer: str, is_first: bool = False) -> tuple[str | No
     return None, buffer
 
 
-def _quick_suggestions(mode: str, ai_reply: str) -> list[str]:
-    if mode == "interview":
-        return [
-            "In my recent project, I handled the frontend and API integration.",
-            "Let me walk you through that using the STAR method.",
-        ]
-    if mode == "developer":
-        return [
-            "We chose that approach to reduce latency and keep the code clean.",
-            "I'm currently debugging an API integration issue.",
-        ]
-    if "?" in ai_reply:
-        return [
-            "Actually, it's been pretty busy today.",
-            "Let me give you a quick example.",
-        ]
-    return ["That makes sense, let me add one more thing."]
-
-
 @ws_router.websocket("/ws/voice")
 async def voice_call_ws(websocket: WebSocket) -> None:
     await websocket.accept()
@@ -118,7 +90,7 @@ async def voice_call_ws(websocket: WebSocket) -> None:
 
     state: dict[str, Any] = {
         "mode": "friendly",
-        "topic": "Daily Life",
+        "topic": FREE,
         "correction_mode": "conversation",  # Natural Conversation Mode is default
         "muted": False,
         "paused": False,
@@ -136,14 +108,13 @@ async def voice_call_ws(websocket: WebSocket) -> None:
         "cancelled_generations": 0,
         "greeted": False,
         "greeting_in_progress": False,
-        "call_summary": "",
         "rolling_turns": [],  # list of {"role": ..., "content": ...}
         "backend_frames": 0,
         "stt_requests": 0,
         "last_transcript": "",
         "conv_state": ConversationState(
             english_level=profile.estimated_cefr if profile else "B1",
-            user_profession=profile.profession if profile else "Software Developer",
+
         ),
     }
 
@@ -189,52 +160,16 @@ async def voice_call_ws(websocket: WebSocket) -> None:
             active_task.cancel()
         return state["active_turn_id"]
 
+    def recent_topics():
+        rows = db.query(ConversationSession.topic).order_by(ConversationSession.id.desc()).limit(12)
+        return [r[0] for r in rows] + state["conv_state"].previous_topics
+
     async def _send_greeting(turn_id: int) -> None:
-        greeting = GREETINGS_BY_MODE.get(state["mode"], GREETINGS_BY_MODE["free"])
-        gen_id = state["active_generation_id"]
-        if turn_id != state["active_turn_id"] or gen_id != state["active_generation_id"]:
-            return
         state["greeting_in_progress"] = True
-        await _send_json({"type": "status", "status": "speaking", "turn_id": turn_id, "generation_id": gen_id})
-        state["ai_speaking"] = True
-        state["active_tts_generations"] += 1
         try:
-            wav_bytes, tts_engine, tts_ms = await asyncio.to_thread(
-                tts_service.synthesize_wav, greeting, state["speaking_speed"], state["ai_voice"]
-            )
+            await _handle_user_utterance(turn_id, "", 0, 0, opening=True)
         finally:
-            state["active_tts_generations"] = max(0, state["active_tts_generations"] - 1)
             state["greeting_in_progress"] = False
-        if turn_id != state["active_turn_id"] or gen_id != state["active_generation_id"]:
-            return
-        audio_b64 = base64.b64encode(wav_bytes).decode("ascii") if wav_bytes else ""
-        sess_id = _ensure_session().id
-        await _send_json(
-            {
-                "type": "ai_audio_chunk",
-                "session_id": sess_id,
-                "turn_id": turn_id,
-                "generation_id": gen_id,
-                "audio_chunk_id": f"{gen_id}:0",
-                "seq": 0,
-                "text": greeting,
-                "audio_base64": audio_b64,
-                "tts_engine": tts_engine,
-                "tts_ms": tts_ms,
-            }
-        )
-        await _send_json(
-            {
-                "type": "ai_complete",
-                "turn_id": turn_id,
-                "generation_id": gen_id,
-                "session_id": sess_id,
-                "text": greeting,
-                "suggested_responses": _quick_suggestions(state["mode"], greeting),
-                "latency": {"stt_ms": 0.0, "llm_ms": 0.0, "ttfa_ms": tts_ms, "tts_ms": tts_ms},
-            }
-        )
-        state["rolling_turns"].append({"role": "assistant", "content": greeting})
 
     async def _handle_user_utterance(
         turn_id: int,
@@ -244,6 +179,7 @@ async def voice_call_ws(websocket: WebSocket) -> None:
         word_timestamps: list[dict[str, Any]] | None = None,
         eot_ms: float = 0.0,
         t0_speech_end: float = 0.0,
+        opening: bool = False,
     ) -> None:
         session = _ensure_session()
         gen_id = state["active_generation_id"]
@@ -256,22 +192,34 @@ async def voice_call_ws(websocket: WebSocket) -> None:
         turn_start = time.perf_counter()
 
         fluency = analyze_fluency(transcript, duration_sec, word_timestamps)
-        cefr = profile.estimated_cefr if profile else "B1"
-        memory_ctx = await build_relevant_memory_context(
-            db, transcript, model=state["llm_model"], use_embeddings=False
-        )
-
-        # Maintain rolling summary for long 30+ min calls
-        if len(state["rolling_turns"]) > 14:
-            older = state["rolling_turns"][:-10]
-            state["rolling_turns"] = state["rolling_turns"][-10:]
-            topics = [t["content"][:80] for t in older if t["role"] == "user"][-3:]
-            state["call_summary"] = "User previously mentioned: " + " | ".join(topics)
-
-        conv_state: ConversationState = state["conv_state"]
-        conv_state.conversation_mode = state["mode"]
-        conv_state.correction_mode = state["correction_mode"]
-        next_action = update_state_after_user_turn(conv_state, transcript)
+        conv_state = state["conv_state"]
+        previous = conv_state.current_topic
+        avoid = []
+        if opening:
+            rows = db.query(ConversationMessage.content).join(ConversationSession).filter(
+                ConversationSession.topic == conv_state.current_topic, ConversationMessage.role == "assistant"
+            ).order_by(ConversationMessage.id.desc()).limit(12)
+            # Local comparison only. Never put earlier calls in the model context.
+            avoid = [row[0] for row in rows if row[0].endswith("?")]
+        else:
+            update_state_after_user_turn(conv_state, transcript)
+        if conv_state.current_topic != previous:
+            if conv_state.current_topic == RANDOM:
+                try:
+                    conv_state.current_topic = await random_topic(state["llm_model"], recent_topics())
+                except Exception as exc:
+                    conv_state.current_topic = previous
+                    ai_orchestrator.end_realtime_turn(rt_key)
+                    await _send_json({"type": "error", "message": str(exc)})
+                    return
+            state["topic"] = session.topic = conv_state.current_topic
+            state["rolling_turns"].clear()
+            db.commit()
+        history = state["rolling_turns"]
+        if len(history) > 12:
+            excerpts = [m["content"][:90] for m in history[:-10] if m["role"] == "user"]
+            conv_state.conversation_summary = (conv_state.conversation_summary + " | " + " | ".join(excerpts))[-480:]
+            del history[:-10]
         await _send_json(
             {
                 "type": "topic_update",
@@ -280,23 +228,7 @@ async def voice_call_ws(websocket: WebSocket) -> None:
             }
         )
 
-        sys_prompt = build_coach_system_prompt(
-            mode=state["mode"],
-            topic=conv_state.current_topic,
-            correction_mode=state["correction_mode"],
-            cefr_level=cefr,
-            show_hindi=state["show_hindi"],
-            memory_context=memory_ctx,
-            call_summary=state["call_summary"],
-            structured_state=conv_state.to_prompt_context(),
-            next_action=next_action,
-        )
-
-        messages = [{"role": "system", "content": sys_prompt}]
-        messages.extend(state["rolling_turns"][-12:])
-        messages.append({"role": "user", "content": transcript})
-
-        phrase_queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=16)
+        phrase_queue: asyncio.Queue[str | None] = asyncio.Queue()
         ttfa_ms: float | None = None
         ttfa_from_speech_end_ms: float | None = None
         first_phrase_ms: float | None = None
@@ -363,13 +295,7 @@ async def voice_call_ws(websocket: WebSocket) -> None:
         llm_start = time.perf_counter()
 
         try:
-            wants_detail = any(k in transcript.lower() for k in ("explain", "detail", "example", "hindi"))
-            async for token in ollama_client.stream_chat(
-                messages=messages,
-                model=state["llm_model"],
-                temperature=0.7,
-                max_tokens=200 if wants_detail else 75,
-            ):
+            async for token in stream_reply(conv_state, state["llm_model"], history, transcript, state["show_hindi"], avoid):
                 if turn_id != state["active_turn_id"]:
                     raise asyncio.CancelledError()
                 if llm_ttft_ms is None:
@@ -398,7 +324,8 @@ async def voice_call_ws(websocket: WebSocket) -> None:
             state["ai_speaking"] = False
             ai_orchestrator.end_realtime_turn(rt_key)
             # Record user's turn, but do NOT record unheard/interrupted AI text as delivered history
-            state["rolling_turns"].append({"role": "user", "content": transcript})
+            if not opening:
+                state["rolling_turns"].append({"role": "user", "content": transcript})
             return
         except Exception as exc:
             tts_task.cancel()
@@ -424,7 +351,7 @@ async def voice_call_ws(websocket: WebSocket) -> None:
                 "session_id": session.id,
                 "text": full_reply,
                 "fluency": fluency,
-                "suggested_responses": _quick_suggestions(state["mode"], full_reply),
+                "suggested_responses": [],
                 "latency": {
                     "stt_ms": stt_latency_ms,
                     "eot_ms": eot_ms,
@@ -455,6 +382,11 @@ async def voice_call_ws(websocket: WebSocket) -> None:
 
         # Save to rolling memory & structured state only after full delivery
         update_state_after_ai_turn(state["conv_state"], full_reply)
+        if opening:
+            history.append({"role": "assistant", "content": full_reply})
+            db.add(ConversationMessage(session_id=session.id, role="assistant", content=full_reply))
+            db.commit()
+            return
         state["rolling_turns"].append({"role": "user", "content": transcript})
         state["rolling_turns"].append({"role": "assistant", "content": full_reply})
 
@@ -546,16 +478,30 @@ async def voice_call_ws(websocket: WebSocket) -> None:
                 mtype = data.get("type")
 
                 if mtype == "config":
-                    state["mode"] = data.get("mode", state["mode"])
-                    state["topic"] = data.get("topic", state["topic"])
-                    state["correction_mode"] = data.get("correction_mode", state["correction_mode"])
+                    mode = data.get("conversation_style", data.get("mode", "friendly"))
+                    coaching = data.get("coaching_mode", data.get("correction_mode", "conversation"))
+                    state["mode"] = mode if mode in ("friendly", "professional", "teacher", "random", "interview", "free") else "friendly"
+                    state["correction_mode"] = coaching if coaching in ("instant", "strict") else "conversation"
+                    selected = " ".join(str(data.get("topic") or FREE).split())[:255]
                     state["speaking_speed"] = float(data.get("speaking_speed", state["speaking_speed"]))
-                    state["ai_voice"] = str(data.get("ai_voice", state["ai_voice"]))
-                    state["show_hindi"] = bool(data.get("show_hindi", state["show_hindi"]))
+                    state["ai_voice"] = str(data.get("voice", data.get("ai_voice", state["ai_voice"])))
+                    state["show_hindi"] = bool(data.get("hindi_explanations", data.get("show_hindi", state["show_hindi"])))
                     if "silence_ms" in data:
                         vad.normal_silence_ms = int(data["silence_ms"])
-                    _ensure_session()
-                    await _send_json({"type": "config_ack", "session_id": state["session_id"]})
+                    conv = state["conv_state"]
+                    conv.conversation_mode = state["mode"]
+                    conv.correction_mode = state["correction_mode"]
+                    if not state["session_id"]:
+                        conv.selected_topic = selected
+                        try:
+                            conv.current_topic = await random_topic(state["llm_model"], recent_topics()) if selected == RANDOM else selected
+                        except Exception as exc:
+                            await _send_json({"type": "error", "message": str(exc)})
+                            continue
+                        state["topic"] = conv.current_topic
+                        _ensure_session()
+                    await _send_json({"type": "config_ack", "session_id": state["session_id"],
+                                      "selected_topic": conv.selected_topic, "topic": conv.current_topic})
 
                     if not state["greeted"] and data.get("auto_greet", True):
                         state["greeted"] = True
