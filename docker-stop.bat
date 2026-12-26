@@ -1,0 +1,3 @@
+@echo off
+echo Stopping SpeakPro AI containers (preserving named volumes)...
+docker compose down

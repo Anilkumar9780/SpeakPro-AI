@@ -1,0 +1,14 @@
+node_modules
+.next
+out
+dist
+.git
+.env
+.env.*
+*.log
+coverage
+test-results
+playwright-report
+.turbo
+.DS_Store
+Thumbs.db

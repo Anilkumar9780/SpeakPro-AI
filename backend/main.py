@@ -51,3 +51,22 @@ app.include_router(ai_interview_router)
 app.include_router(ws_router)
 app.include_router(ai_interview_ws_router)
 app.add_api_websocket_route("/api/v1/ws/voice", voice_call_ws)
+
+
+@app.get("/health", tags=["health"])
+def health_check():
+    """Lightweight container liveness probe."""
+    return {"status": "ok", "service": "speakpro-backend"}
+
+
+@app.get("/health/ready", tags=["health"])
+def readiness_check():
+    """Readiness probe verifying SQLite database connectivity."""
+    from sqlalchemy import text
+
+    db = SessionLocal()
+    try:
+        db.execute(text("SELECT 1"))
+        return {"status": "ready", "database": "ok"}
+    finally:
+        db.close()

@@ -3,6 +3,8 @@
 @tailwind utilities;
 
 :root {
+  --font-sans: "Inter";
+  --font-heading: "Plus Jakarta Sans";
   --background: #f4f5ff;
   --foreground: #0b1026;
   --card: #ffffff;

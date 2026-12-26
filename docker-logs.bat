@@ -1,0 +1,3 @@
+@echo off
+echo Streaming SpeakPro AI logs (Ctrl+C to exit)...
+docker compose logs -f

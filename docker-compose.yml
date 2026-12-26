@@ -1,0 +1,105 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: speakpro-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8000"
+      FRONTEND_URL: "${FRONTEND_URL:-http://localhost:3000}"
+      BACKEND_URL: "${BACKEND_URL:-http://localhost:8000}"
+      GOOGLE_REDIRECT_URI: "${GOOGLE_REDIRECT_URI:-http://localhost:8000/api/v1/auth/google/callback}"
+      OLLAMA_BASE_URL: "${DOCKER_OLLAMA_BASE_URL:-http://host.docker.internal:11434}"
+      DATA_DIR: "/app/data"
+      MODELS_DIR: "/app/data/models"
+      DATABASE_URL: "sqlite:////app/data/flexspeak.db"
+    ports:
+      - "8000:8000"
+    volumes:
+      - speakpro_data:/app/data
+      - speakpro_models:/app/data/models
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    networks:
+      - speakpro-ai-network
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE: "${NEXT_PUBLIC_API_BASE:-http://localhost:8000}"
+    container_name: speakpro-frontend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      NEXT_PUBLIC_API_BASE: "${NEXT_PUBLIC_API_BASE:-http://localhost:8000}"
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - speakpro-ai-network
+
+  # Optional fully containerized Ollama (CPU by default).
+  # Enable with: docker compose --profile ollama-local up -d
+  ollama:
+    image: ollama/ollama:latest
+    container_name: speakpro-ollama
+    profiles: ["ollama-local"]
+    restart: unless-stopped
+    volumes:
+      - speakpro_ollama_models:/root/.ollama
+    networks:
+      - speakpro-ai-network
+
+  # Optional Nginx reverse proxy for production / single-origin deployment.
+  # Enable with: docker compose --profile proxy up -d
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: speakpro-nginx
+    profiles: ["proxy"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./docker/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    networks:
+      - speakpro-ai-network
+
+networks:
+  speakpro-ai-network:
+    name: speakpro-ai-network
+    driver: bridge
+
+volumes:
+  speakpro_data:
+    name: speakpro_data
+  speakpro_models:
+    name: speakpro_models
+  speakpro_ollama_models:
+    name: speakpro_ollama_models
