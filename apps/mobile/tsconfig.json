@@ -1,0 +1,15 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"],
+      "@flexspeak/shared-types": ["../../packages/shared-types/src/index.ts"],
+      "@flexspeak/api-client": ["../../packages/api-client/src/index.ts"],
+      "@flexspeak/validation": ["../../packages/validation/src/index.ts"],
+      "@flexspeak/utilities": ["../../packages/utilities/src/index.ts"],
+      "@flexspeak/design-tokens": ["../../packages/design-tokens/src/index.ts"]
+    }
+  }
+}

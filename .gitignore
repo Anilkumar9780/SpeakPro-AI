@@ -1,0 +1,87 @@
+# Node.js
+node_modules/
+.npm/
+.pnpm-store/
+
+# Next.js
+.next/
+out/
+dist/
+build/
+.turbo/
+.vercel/
+
+# Python
+.venv/
+venv/
+env/
+ort_gpu_venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# AI Models
+data/models/
+*.onnx
+*.safetensors
+*.gguf
+*.pt
+*.pth
+*.ckpt
+*.bin
+.huggingface/
+.ollama/
+
+# Local database
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Private user data
+data/uploads/
+data/recordings/
+data/resumes/
+data/sessions/
+uploads/
+recordings/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+
+# Testing
+coverage/
+htmlcov/
+playwright-report/
+test-results/
+.coverage
+
+# IDE
+.vscode/
+.idea/
+
+# Operating system
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Temporary files
+tmp/
+temp/
+.cache/
+*.tmp
+
+# TypeScript
+*.tsbuildinfo

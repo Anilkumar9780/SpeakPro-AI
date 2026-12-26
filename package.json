@@ -1,0 +1,9 @@
+{
+  "name": "flexspeak-ai-monorepo",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "apps/*",
+    "packages/*"
+  ]
+}
