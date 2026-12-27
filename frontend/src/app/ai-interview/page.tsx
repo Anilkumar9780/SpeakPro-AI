@@ -12,6 +12,11 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { motion } from "framer-motion";
+import {
+  StudioHero,
+  StudioOverviewDashboard,
+  type IncompleteSession,
+} from "@/components/interview/StudioHeroAndOverview";
 
 const tabs = [
   "Overview",
@@ -81,6 +86,7 @@ export default function Studio() {
     [upload, setUpload] = useState<number | null>(null);
   const [welcome, setWelcome] = useState(""),
     [userFullName, setUserFullName] = useState(""),
+    [incomplete, setIncomplete] = useState<IncompleteSession[]>([]),
     [loading, setLoading] = useState(true);
   useEffect(() => {
     apiFetch<{ full_name: string }>("/api/v1/auth/me")
@@ -142,12 +148,18 @@ export default function Studio() {
     scores = runs.flatMap((r) => (r.score == null ? [] : [r.score]));
   async function refresh(next?: number) {
     try {
-      const [v, a] = await Promise.all([
+      const [v, a, hist] = await Promise.all([
         apiFetch<Version[]>(base),
         apiFetch<Attempt[]>("/api/v1/interviews/analytics"),
+        apiFetch<{ interviews: IncompleteSession[] }>(
+          "/api/v1/interviews/history",
+        ).catch(() => ({ interviews: [] })),
       ]);
       setVersions(v);
       setRuns(a);
+      setIncomplete(
+        (hist.interviews || []).filter((i) => i.status !== "completed"),
+      );
       select(next ?? v[0]?.id ?? 0);
     } catch (e) {
       fail(String(e));
@@ -201,147 +213,35 @@ export default function Studio() {
     xhr.send(form);
   }
   return (
-    <main className="mx-auto max-w-7xl p-4 md:p-8 space-y-6 text-slate-800 dark:text-slate-100">
-      <header className="flex items-center justify-between gap-4 flex-wrap">
-        <div>
-          <p className="text-violet-600 font-semibold text-sm">SpeakPro AI</p>
-          <h1 className="text-3xl font-bold tracking-tight">
-            Interview Studio
-          </h1>
-        </div>
-        {tab === 0 && (
-          <a className={btn} href={current ? `/ai-interview/setup?resumeId=${current.id}` : "/ai-interview/setup"}>
-            + Start New Interview
-          </a>
-        )}
-      </header>
-      <nav aria-label="Studio" className="flex gap-2 overflow-auto">
-        {tabs.map((t, i) => (
-          <button
-            key={t}
-            aria-pressed={tab === i}
-            className={
-              "shrink-0 " +
-              (tab === i
-                ? btn
-                : "rounded-xl px-4 py-2 text-sm hover:bg-violet-500/10")
-            }
-            onClick={() => go(i)}
-          >
-            {t}
-          </button>
-        ))}
-      </nav>
+    <main className="mx-auto max-w-7xl p-4 md:p-6 space-y-5 text-slate-800 dark:text-slate-100">
+      <StudioHero tab={tab} onSelectTab={go} />
       {error && (
-        <div role="alert" className="text-red-600">
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-400">
           {error}
         </div>
       )}
       {loading && (
         <div
           role="status"
-          className="animate-pulse bg-violet-100 dark:bg-violet-950 rounded-2xl p-10"
+          className="animate-pulse rounded-2xl border border-violet-500/20 bg-[#10142f]/70 p-10 text-sm text-slate-300"
         >
           Loading preparation history…
         </div>
       )}
-      {!loading && tab === 0 && !current && (
-        <section className={card + " md:p-10"}>
-          <UploadCloud size={34} className="text-violet-600" />
-          <h2 className="text-3xl font-semibold">
-            Prepare for your next opportunity.
-          </h2>
-          <p>
-            Upload your resume to receive personalized feedback and practice
-            interviews based on your experience.
-          </p>
-          <div className="flex flex-wrap gap-4">
-            <button className={btn} onClick={() => go(1)}>
-              Upload Resume
-            </button>
-            <a className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2.5 text-sm font-semibold hover:bg-violet-500/10" href="/ai-interview/setup">
-              Practice Without Resume
-            </a>
-          </div>
-        </section>
-      )}
-      {tab === 0 && current && (
-        <section className={card}>
-          <p>Welcome back{welcome ? ", " + welcome : ""}</p>
-          <h2 className="text-xl font-bold">
-            {current.role || latest?.role || "Choose a target role"}
-          </h2>
-          <p>
-            Active resume · #{id} {current.name}
-          </p>
-          <button
-            className="text-violet-600 font-semibold"
-            onClick={() => {
-              if (current) location.assign(`/ai-interview/setup?resumeId=${current.id}`);
-              else go(1);
-            }}
-          >
-            Start a personalized AI interview with this resume →
-          </button>
-          <div className="flex gap-4 flex-wrap text-sm">
-            {[
-              "Analyze Resume",
-              "Match Job Description",
-              "View Previous Reports",
-            ].map((t, i) => (
-              <button
-                className="underline underline-offset-4"
-                key={t}
-                onClick={() => go([1, 2, 4][i])}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-      {tab === 0 && current && (
-        <>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <Score label="Estimated ATS compatibility" value={current?.score} />
-            <Score label="Job description match" value={current.match_score} />
-            {latest && <Score label="Latest interview" value={latest.score} />}
-            <Score
-              label="Average performance"
-              value={
-                scores.length
-                  ? Math.round(
-                      scores.reduce((a, b) => a + b, 0) / scores.length,
-                    )
-                  : null
-              }
-            />
-            <div className={card}>
-              Completed interviews
-              <h2 className="text-3xl font-bold">{runs.length}</h2>
-              <p>
-                {Math.round(runs.reduce((a, r) => a + r.seconds, 0) / 60)} min
-                of practice
-              </p>
-            </div>
-          </div>
-          {latest && (
-            <div className="grid md:grid-cols-3 gap-4">
-              {Object.entries({
-                "Strongest skills": latest?.strong,
-                "Weakest skills": latest?.weak,
-                "Recommended practice": latest?.practice,
-              }).map(([title, items]) => (
-                <section key={title} className={card}>
-                  <h2 className="font-bold">{title}</h2>
-                  {items?.length
-                    ? items.map((s, i) => <p key={i}>{s}</p>)
-                    : "Complete a scored interview for feedback."}
-                </section>
-              ))}
-            </div>
-          )}
-        </>
+      {!loading && tab === 0 && (
+        <StudioOverviewDashboard
+          runs={runs}
+          incomplete={incomplete}
+          scores={scores}
+          retry={retry}
+          onStartNew={() =>
+            location.assign(
+              current
+                ? `/ai-interview/setup?resumeId=${current.id}`
+                : "/ai-interview/setup",
+            )
+          }
+        />
       )}
       {tab > 0 && tab < 3 && (
         <section className={card}>
@@ -454,11 +354,9 @@ export default function Studio() {
           retry={retry}
         />
       )}
-      {((tab === 0 && runs.length > 0) || tab === 4) && (
+      {tab === 4 && (
         <section className={card}>
-          <h2 className="font-semibold">
-            {tab === 0 ? "Recent interviews" : "Interview History"}
-          </h2>
+          <h2 className="font-semibold">Interview History</h2>
           {tab === 4 && (
             <a className="underline" href="/ai-interview/history">
               Manage interviews and resume unfinished sessions
@@ -521,7 +419,7 @@ export default function Studio() {
             </ResponsiveContainer>
           )}
           {attempts
-            .slice(tab === 0 ? -4 : 0)
+            .slice()
             .reverse()
             .map((r) => (
               <article key={r.id}>
