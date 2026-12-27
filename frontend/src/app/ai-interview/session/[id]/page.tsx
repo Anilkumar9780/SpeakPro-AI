@@ -148,6 +148,7 @@ export default function LiveAIInterviewRoom() {
     let received = 0;
     let generation = "";
     let complete = false;
+    let failed = false;
     const finishPlayback = () => {
       if (!complete || activeSourcesRef.current.size || ws !== wsRef.current || ws.readyState !== WebSocket.OPEN) return;
       complete = false;
@@ -175,7 +176,8 @@ export default function LiveAIInterviewRoom() {
       logDiag("ws_closed");
       if (!intentionalEndRef.current) {
         mark("WebSocket connected", "FAIL");
-        setStartupError(prev => prev || "Interview WebSocket closed during the session.");
+        setTimerStarted(false);
+        setStartupError(prev => prev || "Connection lost. Reload to resume the current question.");
       }
     };
 
@@ -202,9 +204,10 @@ export default function LiveAIInterviewRoom() {
         setInterviewState(msg.state);
         if (msg.status_label) setStatusLabel(msg.status_label);
       } else if (msg.type === "resume_question") {
-        firstAudioReceivedRef.current = true;
-        setTimerStarted(true);
-        setDisplayedQuestion(msg.question_text);
+        ws.send(JSON.stringify({type:"repeat_question"}));
+      } else if(msg.type==="plan_complete"){
+        setProgress(msg.progress);
+        void handleEndInterview();
         if (msg.progress) setProgress(msg.progress);
       } else if (msg.type === "barge_in_ack") {
         activeTurnIdRef.current = msg.turn_id ?? activeTurnIdRef.current;
@@ -290,6 +293,7 @@ export default function LiveAIInterviewRoom() {
 
         } catch (err) {
           mark("Playback started", "FAIL");
+          failed = true;
           setStartupError("Audio playback: " + String(err));
           complete = false;
           generation = "";
@@ -300,7 +304,8 @@ export default function LiveAIInterviewRoom() {
         mark("TTS completed");
         mark("Audio bytes", String(msg.audio_bytes));
         mark("Chunks transmitted", String(msg.chunks));
-        complete = true;
+        complete = !failed;
+        failed=false;
         finishPlayback();
         if (msg.progress) setProgress(msg.progress);
       }
@@ -510,7 +515,7 @@ export default function LiveAIInterviewRoom() {
 
   const handleEndInterview = async () => {
     await cleanupAllMedia();
-    await backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/complete`, { method: "POST" });
+    await backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/complete?elapsed_seconds=${elapsedRef.current}`, { method: "POST" });
     router.push(`/ai-interview/result/${interviewId}`);
   };
 
@@ -872,9 +877,8 @@ export default function LiveAIInterviewRoom() {
             </div>
             <div className="space-y-1.5">
               {(progress?.sections || []).map((sec) => {
-                const curIdx = progress?.current_section_index ?? 0;
-                const done = sec.index < curIdx;
-                const active = sec.index === curIdx;
+                const done = sec.state==="Completed";
+                const active = sec.state==="In Progress";
                 return (
                   <div
                     key={sec.index}
@@ -886,7 +890,7 @@ export default function LiveAIInterviewRoom() {
                         : "border-border text-muted-foreground"
                     }`}
                   >
-                    <span className="truncate">{sec.index + 1}. {sec.name}</span>
+                    <span className="truncate">{sec.index + 1}. {sec.name} · {sec.state}</span>
                     {done && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
                   </div>
                 );
@@ -900,7 +904,7 @@ export default function LiveAIInterviewRoom() {
       <footer className="h-16 shrink-0 px-5 border-t border-border bg-card flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           <span>
-            Question {progress?.core_questions_asked ?? 0} of {progress?.total_core_questions ?? 12}
+            {progress?.core_questions_asked ?? 0} of {progress?.total_core_questions ?? 12} core questions completed
           </span>
           <div className="w-32 h-1.5 rounded-full bg-muted overflow-hidden">
             <div className="h-full bg-indigo-500" style={{ width: `${progress?.progress_percent ?? 0}%` }} />

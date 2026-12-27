@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import re
 from dataclasses import dataclass, field
 from enum import IntEnum
 import time
 from typing import Any, Awaitable, Callable
 
+from backend.database.account_data import account_id
 from backend.ai.ollama_client import ollama_client
 from backend.orchestration.model_manager import model_manager
 from backend.orchestration.model_routing import model_routing
@@ -47,7 +49,7 @@ class AIOrchestrator:
         self._seq = 0
         self._active_realtime_turns = 0
         self._inflight_keys: set[str] = set()
-        self._prepared_intros: dict[int, dict[str, Any]] = {}
+        self._prepared_intros: dict[tuple, dict[str, Any]] = {}
         self._stats: dict[str, Any] = {
             "realtime_turns_completed": 0,
             "background_tasks_completed": 0,
@@ -150,11 +152,11 @@ class AIOrchestrator:
                 ollama_client.chat(messages=messages, model=llm_model, temperature=0.55),
                 timeout=8.0,
             )
-            intro_text = raw.strip()
+            intro_text = raw.split("?")[0].strip()+"?" if "?" in raw else ""
         except Exception:
             intro_text = ""
 
-        if not intro_text:
+        if not intro_text or re.search(r"\d+[- ](?:months?|years?)", intro_text,re.I):
             intro_text = interview_intelligence_service.deterministic_opening(interview_session)
 
         wav_bytes, tts_engine, tts_ms, dur, timings = await asyncio.to_thread(
@@ -174,23 +176,23 @@ class AIOrchestrator:
             "prep_ms": prep_ms,
             "prepared_at": time.time(),
         }
-        self._prepared_intros[interview_session.id] = prepared
+        self._prepared_intros[(account_id.get(), interview_session.id)] = prepared
         return prepared
 
     def pop_prepared_intro(self, interview_id: int) -> dict[str, Any] | None:
-        item = self._prepared_intros.pop(interview_id, None)
+        item = self._prepared_intros.pop((account_id.get(),interview_id), None)
         if item:
             self._stats["prepared_intros_used"] += 1
         return item
 
     def has_prepared_intro(self, interview_id: int) -> bool:
-        return interview_id in self._prepared_intros
+        return (account_id.get(),interview_id) in self._prepared_intros
 
     def status_snapshot(self) -> dict[str, Any]:
         return {
             "active_realtime_turns": self._active_realtime_turns,
             "background_queue_size": self._bg_queue.qsize(),
-            "prepared_interviews_cached": list(self._prepared_intros.keys()),
+            "prepared_interviews_cached": [i for owner,i in self._prepared_intros if owner==account_id.get()],
             "stats": dict(self._stats),
             "model_manager": model_manager.status_snapshot(),
         }

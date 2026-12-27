@@ -2,6 +2,7 @@ export interface InterviewSectionPlan {
   index: number;
   name: string;
   planned_questions: number;
+  state?: string;
   focus: string;
 }
 

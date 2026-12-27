@@ -14,6 +14,7 @@ logging.basicConfig(
 )
 
 from backend.api.ai_interview_routes import ai_interview_router, ai_interview_ws_router
+from backend.api.studio import router as studio_router
 from backend.api.routes import router
 from backend.api.account_routes import router as account_router, ORIGINS
 from backend.core.account_boundary import AccountBoundary
@@ -53,6 +54,7 @@ app.add_middleware(
 app.include_router(account_router)
 app.include_router(router)
 app.include_router(v1_router)
+app.include_router(studio_router)
 app.include_router(ai_interview_router)
 app.include_router(ws_router)
 app.include_router(ai_interview_ws_router)

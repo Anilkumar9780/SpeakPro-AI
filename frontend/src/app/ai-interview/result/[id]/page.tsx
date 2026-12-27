@@ -57,7 +57,7 @@ export default function AIInterviewResultPage() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => location.assign(API_BASE+"/api/v1/interviews/"+interview.id+"/report.pdf")}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border text-xs font-medium hover:bg-muted"
           >
             <Download className="h-3.5 w-3.5" /> Download PDF Report
@@ -98,13 +98,14 @@ export default function AIInterviewResultPage() {
               ["Technical Knowledge", rubric.technical_knowledge],
               ["Communication Clarity", rubric.communication_clarity],
               ["Problem Solving", rubric.problem_solving],
-              ["Answer Structure", rubric.answer_structure],
+              ["Answer completeness", rubric.answer_completeness??rubric.answer_structure],
+              ["English grammar",rubric.english_grammar],["Vocabulary",rubric.vocabulary],["Experience examples",rubric.experience_examples],
               ["Role-Specific Knowledge", rubric.role_specific_knowledge],
             ].map(([label, val]) => (
               <div key={String(label)} className="space-y-1 text-xs">
                 <div className="flex justify-between">
                   <span>{label}</span>
-                  <span className="font-mono font-semibold">{val !== null && val !== undefined ? `${Math.round(Number(val))}%` : "—"}</span>
+                  <span className="font-mono font-semibold">{val !== null && val !== undefined ? `${Math.round(Number(val))}%` : "Unavailable"}</span>
                 </div>
                 <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
                   <div className="h-full bg-indigo-500" style={{ width: `${Math.min(100, Math.max(0, Number(val || 0)))}%` }} />
@@ -186,9 +187,10 @@ export default function AIInterviewResultPage() {
                 <span className="text-muted-foreground">{q.suggested_answer}</span>
               </div>
             )}
+            {q.study?.length>0&&<p>Study next · {q.study.join(", ")}</p>}
             {q.technical_explanation && (
               <div>
-                <span className="font-semibold text-indigo-400">Technical Explanation: </span>
+                <span className="font-semibold text-indigo-400">What was correct </span>
                 <span className="text-muted-foreground">{q.technical_explanation}</span>
               </div>
             )}
