@@ -21,6 +21,8 @@ import {
   MyResumesTabView,
   type ResumeAnalysisDoc,
 } from "@/components/interview/MyResumesTabView";
+import { JobMatchTabView } from "@/components/interview/JobMatchTabView";
+import { PerformanceTabView } from "@/components/interview/PerformanceTabView";
 
 const tabs = [
   "Overview",
@@ -333,69 +335,12 @@ export default function Studio() {
         />
       )}
       {tab === 2 && (
-        <section className={card}>
-          {!current && (
-            <label
-              className="block relative rounded-xl border-2 border-dashed border-violet-400 p-7 text-center focus-within:ring"
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                send(e.dataTransfer.files[0]);
-              }}
-            >
-              <UploadCloud className="mx-auto text-violet-500 mb-3" />
-              Upload or drop a resume · PDF or DOCX up to 10 MB
-              <input
-                type="file"
-                className="absolute inset-0 w-full opacity-0 cursor-pointer"
-                accept=".pdf,.docx"
-                onChange={(e) => {
-                  send(e.target.files?.[0]);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-          )}
-          {upload != null && (
-            <p>
-              Uploading document <progress value={upload} max={100} /> {upload}%
-            </p>
-          )}
-          <div className="flex items-center gap-3 flex-wrap">
-            <FileText />
-            <select
-              aria-label="Resume version"
-              className={field + " flex-1 min-w-[200px]"}
-              value={id}
-              onChange={(e) => select(+e.target.value)}
-            >
-              <option value={0}>No resume selected</option>
-              {versions.map((v) => (
-                <option key={v.id} value={v.id}>
-                  #{v.id} · {v.name}
-                </option>
-              ))}
-            </select>
-            {id > 0 && (
-              <a
-                className={btn + " shrink-0"}
-                href={`/ai-interview/setup?resumeId=${id}`}
-              >
-                Use for Interview
-              </a>
-            )}
-          </div>
-        </section>
-      )}
-      {tab === 2 && (
-        <Workspace
-          versionsName={current?.name}
-          defaultName={userFullName}
-          key={id}
-          id={id}
-          tab={tab}
-          go={go}
-          refresh={refresh}
+        <JobMatchTabView
+          versions={versions}
+          selectedId={id}
+          onSelectId={select}
+          onUploadFile={send}
+          onRefresh={refresh}
         />
       )}
       {tab === 3 && (
@@ -406,108 +351,7 @@ export default function Studio() {
           retry={retry}
         />
       )}
-      {tab === 4 && (
-        <section className={card}>
-          <h2 className="font-semibold">Interview History</h2>
-          {tab === 4 && (
-            <a className="underline" href="/ai-interview/history">
-              Manage interviews and resume unfinished sessions
-            </a>
-          )}
-          {!runs.length && (
-            <p>Start a practice interview to build your history.</p>
-          )}
-          {runs.length > 0 && (
-            <>
-              <label>
-                Compare attempts
-                <select
-                  className={field}
-                  value={filter}
-                  onChange={(e) => group(e.target.value)}
-                >
-                  <option value="">All types and levels</option>
-                  {Array.from(
-                    new Set(
-                      runs.map(
-                        (r) => r.role + " / " + r.type + " / " + r.level,
-                      ),
-                    ),
-                  ).map((k) => (
-                    <option key={k}>{k}</option>
-                  ))}
-                </select>
-              </label>
-              <p>
-                Recurring mistakes and missed concepts ·{" "}
-                {recurring.join(", ") || "No recurring evidence yet"}
-              </p>
-              {followThrough.length > 0 && (
-                <details>
-                  <summary>Previous feedback check</summary>
-                  {followThrough.map((f) => (
-                    <p key={f.topic}>
-                      {f.topic} · {f.status}
-                    </p>
-                  ))}
-                </details>
-              )}
-              <button className={btn} onClick={() => go(3)}>
-                Generate a new interview
-              </button>
-            </>
-          )}
-          {attempts.length > 1 && (
-            <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={series}>
-                <XAxis dataKey="id" />
-                <YAxis domain={[0, 100]} />
-                <Tooltip />
-                <Legend />
-                <Line dataKey="score" stroke="#8751de" strokeWidth={3} />
-                <Line dataKey="technical" stroke="#0d9488" />
-                <Line dataKey="communication" stroke="#e68a21" />
-              </LineChart>
-            </ResponsiveContainer>
-          )}
-          {attempts
-            .slice()
-            .reverse()
-            .map((r) => (
-              <article key={r.id}>
-                <a
-                  key={r.id}
-                  href={"/ai-interview/result/" + r.id}
-                  className="block border-t py-3"
-                >
-                  {r.role} · {r.type} · {r.level} · {r.date.slice(0, 10)} ·{" "}
-                  {r.score ?? "Unavailable"} View
-                </a>
-                <p className="text-sm mb-3">
-                  {r.completed} core answers · {r.seconds}s ·{" "}
-                  {r.resume ? "Resume #" + r.resume : "No linked resume"}
-                </p>
-                <div className="flex flex-wrap gap-4 text-sm">
-                  <button onClick={() => retry(r.id)}>
-                    Retry same interview
-                  </button>
-                  {r.weak.length > 0 && (
-                    <button onClick={() => retry(r.id, true)}>
-                      Practice weak topics
-                    </button>
-                  )}
-                  <a
-                    href={
-                      API_BASE + "/api/v1/interviews/" + r.id + "/report.pdf"
-                    }
-                  >
-                    Download PDF
-                  </a>
-                </div>
-              </article>
-            ))}
-        </section>
-      )}
+      {tab === 4 && <PerformanceTabView runs={runs} retry={retry} />}
     </main>
   );
 }

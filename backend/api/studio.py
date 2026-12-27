@@ -685,6 +685,179 @@ def check(id: int, db=Depends(get_db)):
     return r.data.get("ats") or engine.ats(r.data)
 
 
+_JOBS_CACHE: dict[str, tuple[float, list[dict]]] = {}
+
+
+def _strip_html(raw_html: str) -> str:
+    import html as _html
+    import re as _re
+
+    text = _re.sub(r"<[^>]+>", " ", raw_html or "")
+    text = _html.unescape(text)
+    return _re.sub(r"\s+", " ", text).strip()
+
+
+def _score_job_against_skills(job: dict, cv_skills: list[str], role_query: str) -> dict:
+    import re as _re
+
+    haystack = f"{job['title']} {' '.join(job.get('tags') or [])} {job.get('snippet', '')}".lower()
+    norm_cv = [s.strip() for s in cv_skills if s and len(s.strip()) >= 2]
+    matched: list[str] = []
+    missing: list[str] = []
+
+    for skill in norm_cv:
+        token = skill.lower()
+        pattern = r"(?<![a-z0-9])" + _re.escape(token) + r"(?![a-z0-9])"
+        if _re.search(pattern, haystack):
+            matched.append(skill)
+
+    # Identify notable job tags not present in the CV
+    cv_lower = {s.lower() for s in norm_cv}
+    for tag in job.get("tags") or []:
+        t = str(tag).strip()
+        if t and len(t) >= 2 and t.lower() not in cv_lower and t.lower() not in haystack[:0]:
+            if t not in missing:
+                missing.append(t)
+
+    score = 0
+    if norm_cv:
+        skill_ratio = min(1.0, len(matched) / min(len(norm_cv), 8))
+        score += int(round(skill_ratio * 70))
+    if role_query:
+        q_words = [w for w in _re.findall(r"[a-z0-9]+", role_query.lower()) if len(w) > 2]
+        if q_words:
+            title_hits = sum(1 for w in q_words if w in job["title"].lower())
+            score += int(round((title_hits / len(q_words)) * 30))
+    elif matched:
+        score += 15
+
+    return {
+        **job,
+        "match_score": min(100, max(5 if (matched or role_query) else 0, score)),
+        "matched_skills": matched[:8],
+        "missing_skills": missing[:6],
+    }
+
+
+async def _fetch_live_jobs(query: str = "") -> tuple[list[dict], list[str]]:
+    import time
+    import httpx
+
+    cache_key = (query or "").strip().lower()[:80]
+    now = time.time()
+    cached = _JOBS_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < 600:
+        return cached[1], []
+
+    jobs: list[dict] = []
+    warnings: list[str] = []
+
+    async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+        # 1. Remotive (free public API, no key required)
+        try:
+            params = {"limit": 25}
+            if query.strip():
+                params["search"] = query.strip()[:80]
+            resp = await client.get("https://remotive.com/api/remote-jobs", params=params)
+            if resp.status_code == 200:
+                for item in (resp.json().get("jobs") or [])[:25]:
+                    url = str(item.get("url") or "")
+                    if not url.startswith("http"):
+                        continue
+                    jobs.append(
+                        {
+                            "id": f"remotive-{item.get('id')}",
+                            "source": "Remotive",
+                            "title": str(item.get("title") or "").strip(),
+                            "company": str(item.get("company_name") or "").strip(),
+                            "location": str(item.get("candidate_required_location") or "Remote").strip(),
+                            "salary": str(item.get("salary") or "").strip(),
+                            "job_type": str(item.get("job_type") or "").replace("_", " ").title(),
+                            "tags": list(item.get("tags") or [])[:10],
+                            "url": url,
+                            "published_at": str(item.get("publication_date") or "")[:10],
+                            "snippet": _strip_html(str(item.get("description") or ""))[:260],
+                        }
+                    )
+            else:
+                warnings.append(f"Remotive returned HTTP {resp.status_code}")
+        except Exception:
+            warnings.append("Could not reach Remotive job feed.")
+
+        # 2. Arbeitnow (free public API, no key required)
+        try:
+            resp = await client.get("https://www.arbeitnow.com/api/job-board-api")
+            if resp.status_code == 200:
+                q_low = query.strip().lower()
+                for item in (resp.json().get("data") or [])[:40]:
+                    title = str(item.get("title") or "").strip()
+                    url = str(item.get("url") or "")
+                    if not url.startswith("http"):
+                        continue
+                    tags = [str(t) for t in (item.get("tags") or [])[:10]]
+                    if q_low and q_low not in title.lower() and not any(q_low in t.lower() for t in tags):
+                        continue
+                    jobs.append(
+                        {
+                            "id": f"arbeitnow-{item.get('slug')}",
+                            "source": "Arbeitnow",
+                            "title": title,
+                            "company": str(item.get("company_name") or "").strip(),
+                            "location": "Remote" if item.get("remote") else str(item.get("location") or "Europe"),
+                            "salary": "",
+                            "job_type": ", ".join(item.get("job_types") or []) or "Full-time",
+                            "tags": tags,
+                            "url": url,
+                            "published_at": "",
+                            "snippet": _strip_html(str(item.get("description") or ""))[:260],
+                        }
+                    )
+            else:
+                warnings.append(f"Arbeitnow returned HTTP {resp.status_code}")
+        except Exception:
+            warnings.append("Could not reach Arbeitnow job feed.")
+
+    if jobs:
+        _JOBS_CACHE[cache_key] = (now, jobs)
+    return jobs, warnings
+
+
+@router.get("/jobs/live")
+async def live_jobs(query: str = "software developer"):
+    jobs, warnings = await _fetch_live_jobs(query)
+    return {
+        "query": query,
+        "skills_used": [],
+        "jobs": [_score_job_against_skills(j, [], query) for j in jobs][:30],
+        "warnings": warnings,
+    }
+
+
+@router.get("/resumes/{id}/live-jobs")
+async def matched_live_jobs(id: int, query: str = "", db=Depends(get_db)):
+    """Fetch real public jobs and score them locally against the selected CV (CV never leaves this machine)."""
+    r = find(db, id)
+    d = _ensure_extracted(r, db)
+    profile = d.get("profile") or {}
+    cv_skills = list(profile.get("technical_skills") or [])
+    role_query = query.strip() or (d.get("job") or {}).get("role") or (profile.get("job_titles") or [""])[0] or ""
+    if not role_query and cv_skills:
+        role_query = cv_skills[0]
+
+    raw_jobs, warnings = await _fetch_live_jobs(role_query)
+    scored = [_score_job_against_skills(j, cv_skills, role_query) for j in raw_jobs]
+    scored.sort(key=lambda j: (j["match_score"], len(j["matched_skills"])), reverse=True)
+    return {
+        "resume_id": id,
+        "resume_name": r.name,
+        "query": role_query,
+        "skills_used": cv_skills[:16],
+        "total": len(scored),
+        "jobs": scored[:30],
+        "warnings": warnings,
+    }
+
+
 @router.post("/resumes/{id}/job-match")
 async def compare(id: int, job: Job, db=Depends(get_db)):
     r = find(db, id)

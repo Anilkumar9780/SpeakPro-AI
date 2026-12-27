@@ -127,11 +127,11 @@ function InterviewWizardContent() {
           setCandidateName((prev) => prev || u.full_name);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     apiFetch<ResumeItem[]>("/api/v1/resumes")
       .then((list) => setResumes(list || []))
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLoadingResumes(false));
   }, []);
 
@@ -367,7 +367,7 @@ function InterviewWizardContent() {
   );
 
   return (
-    <div className="max-w-4xl mx-auto p-4 md:p-8 space-y-6">
+    <div className="p-2 md:p-2 space-y-3">
       <div className="flex items-center justify-between gap-4">
         <div>
           <Link
@@ -418,13 +418,12 @@ function InterviewWizardContent() {
                 onClick={() => {
                   if (num < step && step !== 3) setStep(num);
                 }}
-                className={`text-xs px-3 py-2 rounded-xl border flex items-center gap-2 transition-colors ${
-                  done
+                className={`text-xs px-3 py-2 rounded-xl border flex items-center gap-2 transition-colors ${done
                     ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
                     : active
                       ? "border-violet-500/50 bg-violet-500/15 text-violet-300 font-semibold"
                       : "border-border text-muted-foreground opacity-60"
-                }`}
+                  }`}
               >
                 {done ? (
                   <Check className="h-3.5 w-3.5 shrink-0" />
@@ -470,11 +469,10 @@ function InterviewWizardContent() {
               const f = e.dataTransfer.files?.[0];
               if (f) void handleUploadFile(f);
             }}
-            className={`block rounded-xl border-2 border-dashed p-7 text-center cursor-pointer transition-colors ${
-              dragOver
+            className={`block rounded-xl border-2 border-dashed p-7 text-center cursor-pointer transition-colors ${dragOver
                 ? "border-violet-500 bg-violet-500/10"
                 : "border-border hover:border-violet-500/50 bg-muted/20"
-            }`}
+              }`}
           >
             <UploadCloud className="h-8 w-8 mx-auto text-violet-400 mb-2" />
             <div className="text-sm font-medium">
@@ -524,11 +522,10 @@ function InterviewWizardContent() {
                         setWorkflowState("RESUME_SELECTED");
                         void extractSelectedResume(r.id);
                       }}
-                      className={`text-left p-3.5 rounded-xl border flex items-center gap-3 transition-colors ${
-                        active
+                      className={`text-left p-3.5 rounded-xl border flex items-center gap-3 transition-colors ${active
                           ? "border-violet-500 bg-violet-500/10"
                           : "border-border hover:bg-muted/40"
-                      }`}
+                        }`}
                     >
                       <FileText className="h-5 w-5 text-violet-400 shrink-0" />
                       <div className="min-w-0 flex-1">
@@ -658,11 +655,10 @@ function InterviewWizardContent() {
                       setTargetRole(r);
                       setRoleSearch("");
                     }}
-                    className={`text-[11px] px-2.5 py-1 rounded-full border transition-colors ${
-                      targetRole === r
+                    className={`text-[11px] px-2.5 py-1 rounded-full border transition-colors ${targetRole === r
                         ? "border-violet-500 bg-violet-500/15 text-violet-300"
                         : "border-border text-muted-foreground hover:bg-muted"
-                    }`}
+                      }`}
                   >
                     {r}
                   </button>
