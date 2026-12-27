@@ -186,7 +186,7 @@ export default function DailyPracticePage() {
   return (
     <main className="space-y-3 p-0 md:p-0">
       {/* Top Hero Banner */}
-      <header className="relative overflow-hidden rounded-3xl border border-violet-500/25 bg-[#0c1029] p-6 md:p-7 shadow-2xl">
+      <header className="relative overflow-hidden rounded-3xl border border-violet-500/25 bg-[#0c1029] p-3 md:p-3 shadow-2xl">
         <div
           aria-hidden
           className="pointer-events-none absolute -top-20 -left-12 h-60 w-60 rounded-full bg-violet-600/25 blur-3xl"
@@ -253,8 +253,8 @@ export default function DailyPracticePage() {
               <article
                 key={step.id}
                 className={`flex flex-col gap-4 rounded-2xl border p-4 shadow-lg transition sm:flex-row sm:items-center sm:justify-between ${step.completed || idx === 0
-                    ? "border-violet-400/50 bg-[#13183b]/95 shadow-[0_0_24px_rgba(124,58,237,0.2)]"
-                    : "border-violet-500/20 bg-[#10142f]/90 hover:border-violet-400/40"
+                  ? "border-violet-400/50 bg-[#13183b]/95 shadow-[0_0_24px_rgba(124,58,237,0.2)]"
+                  : "border-violet-500/20 bg-[#10142f]/90 hover:border-violet-400/40"
                   }`}
               >
                 <div className="flex min-w-0 items-center gap-4">
@@ -282,8 +282,8 @@ export default function DailyPracticePage() {
                     type="button"
                     onClick={() => void toggleStep(step.id)}
                     className={`inline-flex items-center gap-1 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${step.completed
-                        ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-300"
-                        : "border-violet-400/35 bg-violet-600/25 text-violet-100 hover:bg-violet-600/40"
+                      ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-300"
+                      : "border-violet-400/35 bg-violet-600/25 text-violet-100 hover:bg-violet-600/40"
                       }`}
                   >
                     {step.completed ? (
