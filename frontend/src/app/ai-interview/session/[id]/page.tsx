@@ -9,15 +9,18 @@ import {
   Camera,
   CheckCircle2,
   Code2,
+  Download,
   Maximize,
   Mic,
   MicOff,
   Monitor,
   PhoneOff,
   RefreshCw,
+  Sparkles,
   Volume2,
   Wifi,
 } from "lucide-react";
+import { BrandLogo } from "@/components/BrandLogo";
 import { API_BASE, WS_BASE } from "@/lib/api";
 import { audioSessionManager } from "@/lib/audioSessionManager";
 import {
@@ -63,9 +66,16 @@ export default function LiveAIInterviewRoom() {
   const [codingOpen, setCodingOpen] = useState(false);
   const [codingLang, setCodingLang] = useState("javascript");
   const [challenge, setChallenge] = useState<any>(null);
+  const [generatingChallenge, setGeneratingChallenge] = useState(false);
   const [codeValue, setCodeValue] = useState("");
   const [codeReview, setCodeReview] = useState<any>(null);
   const [submittingCode, setSubmittingCode] = useState(false);
+
+  // Local Full-Interview Recording state
+  const [isRecording, setIsRecording] = useState(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const recordingUrlRef = useRef<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -704,10 +714,64 @@ export default function LiveAIInterviewRoom() {
     }
   };
 
+  const stopAndDownloadRecording = useCallback(async () => {
+    const rec = recorderRef.current;
+    if (!rec || rec.state === "inactive") return;
+    await new Promise<void>((resolve) => {
+      rec.onstop = () => resolve();
+      try {
+        rec.stop();
+      } catch {
+        resolve();
+      }
+    });
+    setIsRecording(false);
+    if (recordedChunksRef.current.length > 0) {
+      const blob = new Blob(recordedChunksRef.current, { type: rec.mimeType || "video/webm" });
+      if (recordingUrlRef.current) URL.revokeObjectURL(recordingUrlRef.current);
+      const url = URL.createObjectURL(blob);
+      recordingUrlRef.current = url;
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `speakpro-interview-${interviewId}.webm`;
+      a.click();
+    }
+    recorderRef.current = null;
+  }, [interviewId]);
+
+  const toggleRecording = useCallback(() => {
+    if (isRecording) {
+      void stopAndDownloadRecording();
+      return;
+    }
+    const stream = mediaStreamRef.current;
+    if (!stream || typeof MediaRecorder === "undefined") return;
+    try {
+      recordedChunksRef.current = [];
+      const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")
+        ? "video/webm;codecs=vp8,opus"
+        : MediaRecorder.isTypeSupported("video/webm")
+          ? "video/webm"
+          : "";
+      const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+      };
+      rec.start(1000);
+      recorderRef.current = rec;
+      setIsRecording(true);
+    } catch {
+      setIsRecording(false);
+    }
+  }, [isRecording, stopAndDownloadRecording]);
+
   const handleEndInterview = async () => {
     if (intentionalEndRef.current) return;
     setTimerStarted(false);
-    setStatusLabel("Preparing practice feedback…");
+    setStatusLabel("Saving recording & preparing practice feedback…");
+    if (isRecording) {
+      await stopAndDownloadRecording();
+    }
     await cleanupAllMedia();
     await backendFetch(
       `${API_BASE}/api/v1/interviews/${interviewId}/complete?elapsed_seconds=${elapsedRef.current}`,
@@ -738,20 +802,28 @@ export default function LiveAIInterviewRoom() {
     }
   };
 
-  const openCodingChallenge = async () => {
-    setCodingOpen(true);
-    if (!challenge) {
+  const generateNewChallenge = async (lang = codingLang) => {
+    setGeneratingChallenge(true);
+    setCodeReview(null);
+    try {
       const res = await backendFetch(
-        `${API_BASE}/api/v1/interviews/${interviewId}/coding/generate?language=${codingLang}`,
-        {
-          method: "POST",
-        },
+        `${API_BASE}/api/v1/interviews/${interviewId}/coding/generate?language=${lang}`,
+        { method: "POST" },
       );
       if (res.ok) {
         const ch = await res.json();
         setChallenge(ch);
         setCodeValue(ch.starter_code || "");
       }
+    } finally {
+      setGeneratingChallenge(false);
+    }
+  };
+
+  const openCodingChallenge = async () => {
+    setCodingOpen(true);
+    if (!challenge) {
+      await generateNewChallenge(codingLang);
     }
   };
 
@@ -783,38 +855,52 @@ export default function LiveAIInterviewRoom() {
   return (
     <div className="h-screen w-screen flex flex-col bg-background text-foreground overflow-hidden">
       {/* Top Header */}
-      <header className="h-16 shrink-0 px-5 border-b border-border bg-card flex items-center justify-between gap-4">
+      <header className="h-16 shrink-0 px-5 border-b border-violet-500/20 bg-[#0b0f26]/95 backdrop-blur flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="rounded-lg dark:bg-white/95 dark:px-2 dark:py-0.5 shrink-0">
-            <img
-              src="/speakpro-logo.png"
-              alt="SpeakPro AI"
-              className="h-6 w-auto"
-            />
+          <div className="shrink-0">
+            <BrandLogo onDark size="sm" />
           </div>
+          <div className="h-6 w-px bg-white/10 hidden sm:block" />
           <div className="min-w-0">
-            <div className="text-sm font-semibold truncate">
+            <div className="text-sm font-semibold text-white truncate">
               {interview?.interview_type || "AI Interview"}
             </div>
-            <div className="text-[11px] text-muted-foreground truncate">
+            <div className="text-[11px] text-slate-400 truncate">
               {interview?.target_role || "Role"}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 text-xs shrink-0">
+        <div className="flex items-center gap-2.5 text-xs shrink-0">
+          <button
+            type="button"
+            onClick={toggleRecording}
+            title="Toggle local full-interview recording (saved privately to your computer)"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-semibold transition border ${
+              isRecording
+                ? "bg-rose-500/20 border-rose-500/50 text-rose-300"
+                : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10"
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                isRecording ? "bg-rose-500 animate-pulse" : "bg-slate-400"
+              }`}
+            />
+            {isRecording ? "REC" : "Record"}
+          </button>
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-400 font-medium">
             <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />{" "}
             {connected ? "LIVE" : "OFFLINE"}
           </span>
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-border">
+          <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-white/10 text-slate-200">
             <Wifi className="h-3 w-3 text-emerald-400" />{" "}
             {connected ? "Connected" : "Disconnected"}
           </span>
-          <span className="px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-400 font-mono font-semibold">
+          <span className="px-3 py-1 rounded-full bg-violet-500/20 text-violet-200 font-mono font-semibold">
             {fmtTime(remainingSec)}
           </span>
-          <span className="px-2.5 py-1 rounded-full bg-muted font-semibold">
+          <span className="px-2.5 py-1 rounded-full bg-white/10 text-white font-semibold">
             {progress?.progress_percent ?? 0}%
           </span>
         </div>
@@ -1048,17 +1134,31 @@ export default function LiveAIInterviewRoom() {
               <div className="h-2" />
             </>
           ) : (
-            <div className="flex flex-col h-full space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold flex items-center gap-2">
-                  <Code2 className="h-4 w-4 text-indigo-400" />{" "}
-                  {challenge?.title || "Coding Challenge"}
-                </h2>
-                <div className="flex items-center gap-2">
+            <div className="flex flex-col h-full min-h-0 gap-3 p-1">
+              {/* Coding Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-violet-600/25 text-violet-300">
+                    <Code2 className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="truncate text-sm font-bold text-white">
+                      {challenge?.title || (generatingChallenge ? "Generating technical question…" : "Coding Challenge")}
+                    </h2>
+                    <span className="text-[10px] text-slate-400">
+                      Write your solution below and verify with AI
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
                   <select
                     value={codingLang}
-                    onChange={(e) => setCodingLang(e.target.value)}
-                    className="px-2 py-1 rounded bg-background border border-border text-xs"
+                    onChange={(e) => {
+                      const nextLang = e.target.value;
+                      setCodingLang(nextLang);
+                      void generateNewChallenge(nextLang);
+                    }}
+                    className="rounded-lg border border-white/15 bg-[#0b0f26] px-2.5 py-1.5 text-xs text-white outline-none"
                   >
                     <option value="javascript">JavaScript</option>
                     <option value="typescript">TypeScript</option>
@@ -1067,34 +1167,89 @@ export default function LiveAIInterviewRoom() {
                   </select>
                   <button
                     type="button"
+                    disabled={generatingChallenge}
+                    onClick={() => void generateNewChallenge(codingLang)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-violet-400/35 bg-violet-500/15 px-2.5 py-1.5 text-xs font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-50"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {generatingChallenge ? "Generating…" : "New Question"}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setCodingOpen(false)}
-                    className="px-2.5 py-1 rounded border border-border text-xs"
+                    className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10"
                   >
                     Back to Interview
                   </button>
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground">
-                {challenge?.description}
-              </p>
+
+              {/* Problem Description Card */}
+              <div className="max-h-28 overflow-auto rounded-xl border border-violet-500/20 bg-[#0d122c]/80 p-3 text-xs leading-relaxed text-slate-300">
+                {generatingChallenge
+                  ? "Asking AI to write a tailored technical coding question…"
+                  : challenge?.description || "Click 'New Question' to generate a coding problem."}
+              </div>
+
+              {/* Spacious Code Editor */}
               <textarea
                 value={codeValue}
                 onChange={(e) => setCodeValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Tab") {
+                    e.preventDefault();
+                    const el = e.currentTarget;
+                    const start = el.selectionStart;
+                    const end = el.selectionEnd;
+                    const next = `${codeValue.slice(0, start)}  ${codeValue.slice(end)}`;
+                    setCodeValue(next);
+                    requestAnimationFrame(() => {
+                      el.selectionStart = el.selectionEnd = start + 2;
+                    });
+                  }
+                }}
                 spellCheck={false}
-                className="flex-1 min-h-[220px] font-mono text-xs p-3 rounded-xl bg-slate-950 text-emerald-300 border border-border"
+                placeholder="// Write your solution here..."
+                className="flex-1 min-h-[200px] w-full resize-none rounded-xl border border-violet-500/25 bg-[#060a1b] p-4 font-mono text-xs leading-6 text-emerald-300 outline-none focus:border-violet-400"
               />
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[11px] text-muted-foreground">
-                  {codeReview?.review?.summary ||
-                    "Python runs in an isolated timeout sandbox; other languages use AI review."}
+
+              {/* AI Verification Output Card */}
+              {codeReview?.result && (
+                <div className="max-h-36 overflow-auto rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2 font-bold text-emerald-300">
+                    <span>AI Verification Feedback</span>
+                    {codeReview.result.review?.score != null && (
+                      <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 font-mono text-[11px]">
+                        Score: {codeReview.result.review.score}%
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-slate-200 leading-relaxed">
+                    {codeReview.result.review?.summary ||
+                      codeReview.result.review?.feedback ||
+                      "Solution reviewed by AI."}
+                  </p>
+                  {codeReview.result.execution?.executed && (
+                    <p className="font-mono text-[11px] text-sky-300">
+                      Sandbox: {codeReview.result.execution.stdout || codeReview.result.execution.stderr || "Executed cleanly"}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Submit Footer */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <span className="text-[11px] text-slate-400">
+                  Python executes in a local sandbox; all languages receive AI verification.
                 </span>
                 <button
                   type="button"
-                  disabled={submittingCode}
+                  disabled={submittingCode || !codeValue.trim()}
                   onClick={submitCode}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-5 py-2.5 text-xs font-semibold text-white shadow-[0_0_18px_rgba(16,185,129,0.4)] hover:brightness-110 disabled:opacity-50"
                 >
-                  {submittingCode ? "Reviewing..." : "Submit Solution"}
+                  <CheckCircle2 className="h-4 w-4" />
+                  {submittingCode ? "Verifying with AI…" : "Submit & Verify with AI"}
                 </button>
               </div>
             </div>

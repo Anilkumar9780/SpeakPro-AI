@@ -87,7 +87,7 @@ function DeviceCheckContent() {
       .then((d) => {
         if (d) setInterview(d);
       })
-      .catch(() => {});
+      .catch(() => { });
 
     backendFetch(`${API_BASE}/api/v1/health`)
       .then((r) => (r.ok ? r.json() : null))
@@ -99,7 +99,7 @@ function DeviceCheckContent() {
           });
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     // Pre-generate personalized opening question audio & warm up models during device check
     void prepare();
@@ -110,7 +110,7 @@ function DeviceCheckContent() {
     animRef.current = null;
     mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
     mediaStreamRef.current = null;
-    audioCtxRef.current?.close().catch(() => {});
+    audioCtxRef.current?.close().catch(() => { });
     audioCtxRef.current = null;
   }, []);
 
@@ -257,7 +257,7 @@ function DeviceCheckContent() {
           }
         )
           .setSinkId(selectedSpeaker)
-          .catch(() => {});
+          .catch(() => { });
       }
       audio.onended = () => {
         URL.revokeObjectURL(url);
@@ -313,7 +313,7 @@ function DeviceCheckContent() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
+    <div className="mx-auto space-y-3">
       <div className="flex items-center justify-between gap-4">
         <div>
           <Link

@@ -85,7 +85,7 @@ export function StudioHero({
       </div>
 
       {/* Content */}
-      <div className="relative z-10 flex flex-col justify-between gap-6 p-6 md:p-8 lg:max-w-[66%]">
+      <div className="relative z-10 flex flex-col justify-between gap-6 p-4 md:p-4 lg:max-w-[66%]">
         <div className="space-y-3">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/15 px-3 py-1 text-xs font-medium text-violet-200 backdrop-blur">
             <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
