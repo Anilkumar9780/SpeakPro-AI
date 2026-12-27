@@ -117,11 +117,10 @@ export function StudioHero({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onSelectTab(i)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all md:text-[13px] ${
-                  active
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all md:text-[13px] ${active
                     ? "bg-gradient-to-r from-violet-600 to-indigo-500 text-white shadow-[0_0_24px_rgba(124,58,237,0.55)]"
                     : "text-slate-300 hover:bg-white/10 hover:text-white"
-                }`}
+                  }`}
               >
                 {active && <Play className="h-3 w-3 fill-white" />}
                 <span>{t.label}</span>
@@ -158,7 +157,7 @@ export function StudioOverviewDashboard({
   const firstIncomplete = incomplete[0];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       {/* 3 Glassmorphic Stat Cards */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {/* Completed Interviews */}

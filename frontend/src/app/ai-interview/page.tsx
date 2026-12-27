@@ -17,6 +17,10 @@ import {
   StudioOverviewDashboard,
   type IncompleteSession,
 } from "@/components/interview/StudioHeroAndOverview";
+import {
+  MyResumesTabView,
+  type ResumeAnalysisDoc,
+} from "@/components/interview/MyResumesTabView";
 
 const tabs = [
   "Overview",
@@ -87,6 +91,9 @@ export default function Studio() {
   const [welcome, setWelcome] = useState(""),
     [userFullName, setUserFullName] = useState(""),
     [incomplete, setIncomplete] = useState<IncompleteSession[]>([]),
+    [selectedDoc, setSelectedDoc] = useState<ResumeAnalysisDoc | undefined>(),
+    [resumeAnalyzing, setResumeAnalyzing] = useState(false),
+    [resumeStage, setResumeStage] = useState(""),
     [loading, setLoading] = useState(true);
   useEffect(() => {
     apiFetch<{ full_name: string }>("/api/v1/auth/me")
@@ -94,7 +101,7 @@ export default function Studio() {
         setUserFullName(u.full_name || "");
         setWelcome((u.full_name || "").split(" ")[0]);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
   const [filter, group] = useState("");
   const attempts = runs.filter(
@@ -111,23 +118,23 @@ export default function Studio() {
   const followThrough =
     filter && previous && recent
       ? Array.from(new Set([...previous.weak, ...previous.missed])).map(
-          (topic) => {
-            const repeated = [...recent.weak, ...recent.missed].some(
-              (s) => s.toLowerCase() === topic.toLowerCase(),
-            );
-            const addressed = recent.strong.some((s) =>
-              s.toLowerCase().includes(topic.toLowerCase()),
-            );
-            return {
-              topic,
-              status: repeated
-                ? "Still flagged"
-                : addressed
-                  ? "Now cited as a strength"
-                  : "No direct reassessment",
-            };
-          },
-        )
+        (topic) => {
+          const repeated = [...recent.weak, ...recent.missed].some(
+            (s) => s.toLowerCase() === topic.toLowerCase(),
+          );
+          const addressed = recent.strong.some((s) =>
+            s.toLowerCase().includes(topic.toLowerCase()),
+          );
+          return {
+            topic,
+            status: repeated
+              ? "Still flagged"
+              : addressed
+                ? "Now cited as a strength"
+                : "No direct reassessment",
+          };
+        },
+      )
       : [];
   const recurring = Array.from(
     new Set(concepts.filter((c, i) => concepts.indexOf(c) !== i)),
@@ -212,8 +219,62 @@ export default function Studio() {
     };
     xhr.send(form);
   }
+  useEffect(() => {
+    if (!id) {
+      setSelectedDoc(undefined);
+      return;
+    }
+    let alive = true;
+    apiFetch<ResumeAnalysisDoc>(`${base}/${id}`)
+      .then((d) => {
+        if (alive) setSelectedDoc(d);
+      })
+      .catch(() => { });
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+
+  async function runResumeAnalysis() {
+    if (!id || resumeAnalyzing) return;
+    setResumeAnalyzing(true);
+    setResumeStage("Starting analysis...");
+    fail("");
+    try {
+      const r = await backendFetch(`${API_BASE}${base}/${id}/analyze`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: current?.role || "" }),
+      });
+      if (!r.ok || !r.body) throw new Error(`Analysis failed (${r.status})`);
+      const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += value;
+        const blocks = buf.split("\n\n");
+        buf = blocks.pop() ?? "";
+        for (const b of blocks) {
+          if (!b.startsWith("data: ")) continue;
+          const msg = JSON.parse(b.slice(6));
+          if (msg.error) throw new Error(msg.error);
+          if (msg.stage) setResumeStage(msg.stage);
+        }
+      }
+      const updated = await apiFetch<ResumeAnalysisDoc>(`${base}/${id}`);
+      setSelectedDoc(updated);
+      await refresh(id);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : String(e));
+    } finally {
+      setResumeAnalyzing(false);
+      setResumeStage("");
+    }
+  }
+
   return (
-    <main className="mx-auto max-w-7xl p-4 md:p-6 space-y-5 text-slate-800 dark:text-slate-100">
+    <main className=" p-0 md:p-0 space-y-3 text-slate-800 dark:text-slate-100">
       <StudioHero tab={tab} onSelectTab={go} />
       {error && (
         <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-400">
@@ -243,9 +304,37 @@ export default function Studio() {
           }
         />
       )}
-      {tab > 0 && tab < 3 && (
+      {tab === 1 && (
+        <MyResumesTabView
+          versions={versions}
+          selectedId={id}
+          onSelectId={select}
+          doc={selectedDoc}
+          uploadProgress={upload}
+          onUploadFile={send}
+          onBackOverview={() => go(0)}
+          onRunAnalysis={() => void runResumeAnalysis()}
+          analyzing={resumeAnalyzing}
+          stageLabel={resumeStage}
+          onDelete={async (targetId) => {
+            if (
+              confirm(
+                "Permanently delete this version? Other versions and interview reports remain.",
+              )
+            )
+              try {
+                await apiFetch(base + "/" + targetId, { method: "DELETE" });
+                setSelectedDoc(undefined);
+                await refresh();
+              } catch (e) {
+                fail(String(e));
+              }
+          }}
+        />
+      )}
+      {tab === 2 && (
         <section className={card}>
-          {(tab === 1 || (!current && tab === 2)) && (
+          {!current && (
             <label
               className="block relative rounded-xl border-2 border-dashed border-violet-400 p-7 text-center focus-within:ring"
               onDragOver={(e) => e.preventDefault()}
@@ -255,10 +344,7 @@ export default function Studio() {
               }}
             >
               <UploadCloud className="mx-auto text-violet-500 mb-3" />
-              {current
-                ? "Replace with a new version"
-                : "Upload or drop a resume"}{" "}
-              · PDF or DOCX up to 10 MB
+              Upload or drop a resume · PDF or DOCX up to 10 MB
               <input
                 type="file"
                 className="absolute inset-0 w-full opacity-0 cursor-pointer"
@@ -275,11 +361,11 @@ export default function Studio() {
               Uploading document <progress value={upload} max={100} /> {upload}%
             </p>
           )}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
             <FileText />
             <select
               aria-label="Resume version"
-              className={field}
+              className={field + " flex-1 min-w-[200px]"}
               value={id}
               onChange={(e) => select(+e.target.value)}
             >
@@ -292,50 +378,16 @@ export default function Studio() {
             </select>
             {id > 0 && (
               <a
-                className="rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-2 text-xs font-semibold text-violet-400 hover:bg-violet-500/20 shrink-0"
-                href={`/my-resumes/${id}/optimize`}
-              >
-                Optimize &amp; ATS
-              </a>
-            )}
-            {id > 0 && (
-              <a
                 className={btn + " shrink-0"}
                 href={`/ai-interview/setup?resumeId=${id}`}
               >
                 Use for Interview
               </a>
             )}
-            <a
-              className="rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs font-semibold shrink-0 hover:bg-violet-500/10"
-              href="/my-resumes"
-            >
-              All Resumes
-            </a>
-            {id > 0 && (
-              <button
-                aria-label="Delete version"
-                onClick={async () => {
-                  if (
-                    confirm(
-                      "Permanently delete this version? Other versions and interview reports remain.",
-                    )
-                  )
-                    try {
-                      await apiFetch(base + "/" + id, { method: "DELETE" });
-                      await refresh();
-                    } catch (e) {
-                      fail(String(e));
-                    }
-                }}
-              >
-                <Trash2 />
-              </button>
-            )}
           </div>
         </section>
       )}
-      {tab > 0 && tab < 3 && (
+      {tab === 2 && (
         <Workspace
           versionsName={current?.name}
           defaultName={userFullName}
@@ -617,7 +669,7 @@ function AIInterviewsLanding({
           (d.interviews || []).filter((i) => i.status !== "completed"),
         );
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const avg = scores.length

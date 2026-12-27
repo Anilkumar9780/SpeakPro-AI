@@ -271,8 +271,7 @@ export default function ResumeOptimizeWorkspacePage() {
       a.click();
       URL.revokeObjectURL(a.href);
       setNotice(
-        `Exported ${filename}${pages ? ` (${pages} page${pages === "1" ? "" : "s"})` : ""}${
-          selectable === "true" ? " — selectable text verified." : "."
+        `Exported ${filename}${pages ? ` (${pages} page${pages === "1" ? "" : "s"})` : ""}${selectable === "true" ? " — selectable text verified." : "."
         }`
       );
     } catch (e) {
@@ -311,61 +310,279 @@ export default function ResumeOptimizeWorkspacePage() {
     );
   }
 
+  const atsScore = doc?.ats?.score ?? null;
+  const arcPct = atsScore != null ? Math.max(0, Math.min(100, Math.round(atsScore))) : 0;
+  const arcRadius = 70;
+  const arcCircumference = Math.PI * arcRadius;
+  const arcOffset = arcCircumference * (1 - arcPct / 100);
+  const topChecks =
+    (doc?.ats?.passed || []).length > 0
+      ? (doc?.ats?.passed || []).slice(0, 3)
+      : ["Deterministic parsing checks", "Selectable text PDF export", "Clean ATS layout"];
+
   return (
-    <main className="mx-auto max-w-[1600px] p-4 space-y-4">
-      {/* Top Toolbar */}
-      <header className="rounded-2xl border border-border bg-card p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <Link href="/my-resumes" className="text-xs text-violet-400 hover:underline inline-flex items-center gap-1">
-            <ArrowLeft className="h-3.5 w-3.5" /> My Resumes
-          </Link>
-          <h1 className="text-lg font-bold truncate">{doc?.name || "Resume Optimizer"}</h1>
+    <main className="p-0 md:p-0 space-y-3">
+      {/* Header matching ATS Optimization Results mockup */}
+      <header className="relative overflow-hidden rounded-3xl border border-violet-500/20 bg-[#0c1029] p-6 shadow-xl">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -top-16 right-12 h-56 w-56 rounded-full bg-emerald-500/15 blur-3xl"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -bottom-16 left-10 h-56 w-72 rounded-full bg-violet-600/20 blur-3xl"
+        />
+        <div className="relative flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div className="space-y-1.5">
+            <Link
+              href="/ai-interview?tab=1"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-violet-300 hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> My Resumes
+            </Link>
+            <div className="flex items-center gap-3">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-violet-600 to-indigo-500 text-white shadow-[0_0_20px_rgba(124,58,237,0.5)]">
+                <Check className="h-5 w-5" />
+              </div>
+              <h1 className="text-2xl font-extrabold tracking-tight text-white md:text-3xl">
+                ATS{" "}
+                <span className="bg-gradient-to-r from-violet-400 via-indigo-400 to-sky-400 bg-clip-text text-transparent">
+                  Optimization Results
+                </span>
+              </h1>
+            </div>
+            <p className="text-sm text-slate-300">
+              {doc?.name || "Resume Optimizer"} — Review suggestions, choose a template, and download your ATS-friendly PDF.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {atsScore != null && (
+              <div className="inline-flex items-center gap-3 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2.5 shadow-[0_0_24px_rgba(16,185,129,0.2)]">
+                <div className="grid h-8 w-8 place-items-center rounded-full bg-emerald-500 text-white">
+                  <Check className="h-4 w-4" />
+                </div>
+                <div className="text-xs">
+                  <div className="font-bold text-white">Resume Ready!</div>
+                  <div className="text-emerald-300">
+                    Estimated score:{" "}
+                    <span className="font-bold">{arcPct}%</span>
+                  </div>
+                </div>
+              </div>
+            )}
+            <button
+              onClick={() => void runAnalysis()}
+              disabled={analyzing}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-3.5 py-2.5 text-xs font-semibold text-white"
+            >
+              {analyzing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+              {analyzing ? stageLabel || "Analyzing..." : "Run ATS Analysis"}
+            </button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+      </header>
+
+      {/* 3-Column Visual Showcase (Score Gauge | Live White Resume Card | Summary & Templates) */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* Left: Emerald Arc ATS Score Gauge */}
+        <div className="lg:col-span-3 flex flex-col justify-between rounded-2xl border border-emerald-500/20 bg-gradient-to-b from-[#0e1e2b] to-[#0f132b] p-5 shadow-xl">
+          <div className="flex flex-col items-center text-center">
+            <svg viewBox="0 0 180 105" className="w-48">
+              <defs>
+                <linearGradient id="mintArc" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#10b981" />
+                  <stop offset="100%" stopColor="#34d399" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M 20 92 A 70 70 0 0 1 160 92"
+                fill="none"
+                stroke="rgba(255,255,255,0.12)"
+                strokeWidth="12"
+                strokeLinecap="round"
+              />
+              <path
+                d="M 20 92 A 70 70 0 0 1 160 92"
+                fill="none"
+                stroke="url(#mintArc)"
+                strokeWidth="12"
+                strokeLinecap="round"
+                strokeDasharray={arcCircumference}
+                strokeDashoffset={arcOffset}
+              />
+              <text
+                x="90"
+                y="80"
+                textAnchor="middle"
+                className="fill-white text-4xl font-extrabold"
+              >
+                {atsScore == null ? "—" : `${arcPct}%`}
+              </text>
+            </svg>
+            <div className="text-xs text-slate-300">ATS Score</div>
+            <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-3 py-1 text-[11px] font-semibold text-emerald-300 ring-1 ring-emerald-400/30">
+              ✓ {atsScore == null ? "Run Analysis" : arcPct >= 85 ? "Excellent" : arcPct >= 65 ? "Good" : "Needs Work"}
+            </span>
+          </div>
+
+          <ul className="my-5 space-y-2.5 text-xs text-slate-200">
+            {topChecks.map((label, i) => (
+              <li key={i} className="flex items-start gap-2">
+                <span className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full bg-emerald-500 text-white">
+                  <Check className="h-2.5 w-2.5" />
+                </span>
+                <span className="line-clamp-2">{label}</span>
+              </li>
+            ))}
+          </ul>
+
           <button
-            onClick={() => void runAnalysis()}
-            disabled={analyzing}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-3.5 py-2 text-xs font-semibold text-white"
+            onClick={() => void exportPdf()}
+            disabled={exporting}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-500 px-4 py-3 text-xs font-semibold text-white shadow-[0_0_24px_rgba(124,58,237,0.45)] hover:brightness-110 disabled:opacity-50"
           >
-            {analyzing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-            {analyzing ? stageLabel || "Analyzing..." : "Run ATS Analysis"}
+            <Download className="h-4 w-4" />
+            {exporting ? "Exporting..." : "Download Optimized CV"}
           </button>
+        </div>
+
+        {/* Center: Clean White Resume Card Preview */}
+        <div className="lg:col-span-6 rounded-2xl bg-white p-6 text-slate-900 shadow-2xl">
+          <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-4">
+            <div className="space-y-1">
+              <h2 className="text-xl font-extrabold text-slate-900">
+                {doc?.profile?.full_name || doc?.name || "Candidate Resume"}
+              </h2>
+              <p className="text-xs font-medium text-slate-600">
+                {doc?.role || "Target Role"}
+              </p>
+            </div>
+            <span className="rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-600 ring-1 ring-rose-200">
+              PDF
+            </span>
+          </div>
+
+          <div className="mt-4 space-y-4 text-xs">
+            <div>
+              <div className="mb-1.5 font-bold text-violet-700">Skills</div>
+              <div className="flex flex-wrap gap-1.5">
+                {(doc?.profile?.technical_skills || []).length > 0 ? (
+                  (doc?.profile?.technical_skills || []).slice(0, 14).map((s) => (
+                    <span
+                      key={s}
+                      className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                    >
+                      {s}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-slate-400">
+                    Skills extracted from your resume will appear here.
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1 font-bold text-violet-700">Preview Snippet</div>
+              <p className="whitespace-pre-wrap break-words text-[11px] leading-relaxed text-slate-600 line-clamp-6">
+                {draftText || doc?.text || "No extracted text available."}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Improvement Summary & Template Switcher */}
+        <div className="lg:col-span-3 flex flex-col justify-between gap-4 rounded-2xl border border-violet-500/20 bg-[#10142f]/90 p-5 shadow-xl">
+          <div className="space-y-3">
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-white">
+              <Sparkles className="h-4 w-4 text-amber-400" /> Improvement Summary
+            </h3>
+            <ul className="space-y-2 text-xs text-slate-200">
+              {(doc?.suggestions || []).length > 0 ? (
+                (doc?.suggestions || []).slice(0, 4).map((s, i) => (
+                  <li key={i} className="flex items-start gap-2">
+                    <span className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full bg-emerald-500 text-white">
+                      <Check className="h-2.5 w-2.5" />
+                    </span>
+                    <span className="line-clamp-1">{s.reason || "Phrasing polish"}</span>
+                  </li>
+                ))
+              ) : (
+                <li className="text-slate-400">
+                  Run ATS Analysis to generate source-preserving improvement suggestions.
+                </li>
+              )}
+            </ul>
+          </div>
+
+          <div className="space-y-2.5">
+            <div className="text-xs font-semibold text-white">
+              Choose Template
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {templates.slice(0, 3).map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => {
+                    setTemplateId(t.id);
+                    setFontFamily(t.default_font);
+                    setAccentColor(t.default_accent);
+                  }}
+                  className={`rounded-lg border p-2 text-left text-[9px] transition ${templateId === t.id
+                    ? "border-violet-500 bg-violet-500/20 text-white"
+                    : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                    }`}
+                >
+                  <div className="mb-1 h-8 rounded-sm bg-white/90 p-1">
+                    <div className="h-1 w-3/4 rounded bg-violet-500" />
+                    <div className="mt-1 h-0.5 w-full rounded bg-slate-300" />
+                    <div className="mt-0.5 h-0.5 w-2/3 rounded bg-slate-300" />
+                  </div>
+                  <div className="truncate font-semibold">{t.name.split(" ")[0]}</div>
+                </button>
+              ))}
+            </div>
+            <Link
+              href={`/ai-interview/setup?resumeId=${resumeId}`}
+              className="mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10"
+            >
+              <Mic className="h-3.5 w-3.5" /> Use for Interview
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* Secondary Editor Toolbar */}
+      <div className="rounded-2xl border border-border bg-card p-3 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-muted-foreground px-1">
+          Interactive Editor &amp; Live A4 Preview
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={undo}
             disabled={!draftHistory.length}
-            className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs hover:bg-muted disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 text-xs hover:bg-muted disabled:opacity-40"
           >
             <Undo2 className="h-3.5 w-3.5" /> Undo
           </button>
           <button
             onClick={() => void saveDraft()}
             disabled={saving}
-            className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs hover:bg-muted"
+            className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 text-xs hover:bg-muted"
           >
             <Save className="h-3.5 w-3.5" /> Save Draft
           </button>
           <button
             onClick={() => void saveAsVersion()}
             disabled={saving}
-            className="rounded-xl border border-border px-3 py-2 text-xs hover:bg-muted"
+            className="rounded-xl border border-border px-3 py-1.5 text-xs hover:bg-muted"
           >
             Save New Version
           </button>
-          <button
-            onClick={() => void exportPdf()}
-            disabled={exporting}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-white"
-          >
-            <Download className="h-3.5 w-3.5" /> Export PDF
-          </button>
-          <Link
-            href={`/ai-interview/setup?resumeId=${resumeId}`}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3.5 py-2 text-xs font-semibold text-violet-300"
-          >
-            <Mic className="h-3.5 w-3.5" /> Use for Interview
-          </Link>
         </div>
-      </header>
+      </div>
 
       {error && (
         <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-400">
@@ -418,11 +635,10 @@ export default function ResumeOptimizeWorkspacePage() {
                   setFontFamily(t.default_font);
                   setAccentColor(t.default_accent);
                 }}
-                className={`text-left p-2.5 rounded-xl border text-xs transition-colors ${
-                  templateId === t.id
-                    ? "border-violet-500 bg-violet-500/15 text-violet-200"
-                    : "border-border hover:bg-muted/40"
-                }`}
+                className={`text-left p-2.5 rounded-xl border text-xs transition-colors ${templateId === t.id
+                  ? "border-violet-500 bg-violet-500/15 text-violet-200"
+                  : "border-border hover:bg-muted/40"
+                  }`}
               >
                 <div className="font-semibold truncate">{t.name}</div>
                 <div className="text-[10px] text-muted-foreground truncate">{t.description}</div>
@@ -496,9 +712,8 @@ export default function ResumeOptimizeWorkspacePage() {
                   return (
                     <div
                       key={i}
-                      className={`font-bold text-xl pb-1 mb-2 ${templateId === "executive" ? "text-center" : ""} ${
-                        templateId !== "clean_ats" ? "border-b-2" : ""
-                      }`}
+                      className={`font-bold text-xl pb-1 mb-2 ${templateId === "executive" ? "text-center" : ""} ${templateId !== "clean_ats" ? "border-b-2" : ""
+                        }`}
                       style={{
                         color: templateId === "clean_ats" ? "#0f172a" : accentColor,
                         borderColor: accentColor,
@@ -580,9 +795,8 @@ export default function ResumeOptimizeWorkspacePage() {
               <button
                 key={f}
                 onClick={() => setFilter(f)}
-                className={`px-2.5 py-1 rounded-full border capitalize ${
-                  filter === f ? "border-violet-500 bg-violet-500/20 text-violet-300 font-semibold" : "border-border"
-                }`}
+                className={`px-2.5 py-1 rounded-full border capitalize ${filter === f ? "border-violet-500 bg-violet-500/20 text-violet-300 font-semibold" : "border-border"
+                  }`}
               >
                 {f}
               </button>
@@ -608,11 +822,10 @@ export default function ResumeOptimizeWorkspacePage() {
               .map((issue, idx) => (
                 <article
                   key={`issue-${idx}`}
-                  className={`rounded-xl border p-3 text-xs space-y-1 ${
-                    issue.severity === "critical"
-                      ? "border-rose-500/40 bg-rose-500/10"
-                      : "border-amber-500/40 bg-amber-500/10"
-                  }`}
+                  className={`rounded-xl border p-3 text-xs space-y-1 ${issue.severity === "critical"
+                    ? "border-rose-500/40 bg-rose-500/10"
+                    : "border-amber-500/40 bg-amber-500/10"
+                    }`}
                 >
                   <div className="font-semibold capitalize">
                     {issue.severity} • {issue.section}
