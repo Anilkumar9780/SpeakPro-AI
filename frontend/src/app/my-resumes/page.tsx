@@ -117,7 +117,7 @@ export default function MyResumesPage() {
   };
 
   return (
-    <main className="mx-auto max-w-6xl p-4 md:p-8 space-y-6">
+    <main className=" p-0 md:p-90 space-y-3">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <Link href="/ai-interview" className="text-xs text-violet-400 hover:underline">
@@ -128,19 +128,27 @@ export default function MyResumesPage() {
             Manage resumes, run ATS optimization, export clean PDFs, or start an AI interview immediately.
           </p>
         </div>
-        <label className="inline-flex items-center gap-2 rounded-xl bg-violet-600 hover:bg-violet-500 px-4 py-2.5 text-sm font-semibold text-white cursor-pointer">
-          <UploadCloud className="h-4 w-4" />
-          {uploading ? "Uploading..." : "Upload Resume"}
-          <input
-            type="file"
-            accept=".pdf,.docx"
-            className="hidden"
-            onChange={(e) => {
-              void uploadFile(e.target.files?.[0]);
-              e.target.value = "";
-            }}
-          />
-        </label>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/my-resumes/create"
+            className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 px-4 py-2.5 text-sm font-semibold text-emerald-300"
+          >
+            <Sparkles className="h-4 w-4" /> Create CV with AI
+          </Link>
+          <label className="inline-flex items-center gap-2 rounded-xl bg-violet-600 hover:bg-violet-500 px-4 py-2.5 text-sm font-semibold text-white cursor-pointer">
+            <UploadCloud className="h-4 w-4" />
+            {uploading ? "Uploading..." : "Upload Resume"}
+            <input
+              type="file"
+              accept=".pdf,.docx"
+              className="hidden"
+              onChange={(e) => {
+                void uploadFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        </div>
       </header>
 
       {error && (

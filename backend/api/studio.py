@@ -98,6 +98,138 @@ def list_templates():
     return engine.RESUME_TEMPLATES
 
 
+class CreateResumeAIRequest(BaseModel):
+    full_name: str = Field(min_length=1, max_length=120)
+    target_role: str = Field(min_length=1, max_length=160)
+    email: str = Field("", max_length=160)
+    phone: str = Field("", max_length=64)
+    location: str = Field("", max_length=120)
+    linkedin: str = Field("", max_length=200)
+    github: str = Field("", max_length=200)
+    years_experience: float | None = Field(None, ge=0, le=60)
+    skills: str = Field("", max_length=2000)
+    experience_notes: str = Field("", max_length=6000)
+    education: str = Field("", max_length=1500)
+    projects: str = Field("", max_length=4000)
+    summary_notes: str = Field("", max_length=1500)
+    template: str = Field("modern_pro", max_length=64)
+
+
+def _deterministic_resume_text(body: CreateResumeAIRequest) -> str:
+    contact_parts = [p.strip() for p in [body.location, body.phone, body.email] if p.strip()]
+    link_parts = [p.strip() for p in [body.linkedin, body.github] if p.strip()]
+    lines = [body.full_name.strip().upper(), body.target_role.strip()]
+    if contact_parts:
+        lines.append(" | ".join(contact_parts))
+    if link_parts:
+        lines.append(" | ".join(link_parts))
+    lines.append("")
+    lines.append("PROFESSIONAL SUMMARY")
+    if body.summary_notes.strip():
+        lines.append(body.summary_notes.strip())
+    else:
+        exp_phrase = (
+            f" with {body.years_experience:g} years of experience"
+            if body.years_experience
+            else ""
+        )
+        skill_phrase = f" specializing in {body.skills.strip()}" if body.skills.strip() else ""
+        lines.append(f"{body.target_role.strip()}{exp_phrase}{skill_phrase}.")
+    if body.skills.strip():
+        lines.extend(["", "TECHNICAL SKILLS", body.skills.strip()])
+    if body.experience_notes.strip():
+        lines.extend(["", "PROFESSIONAL EXPERIENCE"])
+        for row in body.experience_notes.splitlines():
+            if row.strip():
+                lines.append(row.strip())
+    if body.projects.strip():
+        lines.extend(["", "PROJECTS"])
+        for row in body.projects.splitlines():
+            if row.strip():
+                lines.append(row.strip())
+    if body.education.strip():
+        lines.extend(["", "EDUCATION"])
+        for row in body.education.splitlines():
+            if row.strip():
+                lines.append(row.strip())
+    return "\n".join(lines).strip()
+
+
+@router.post("/resumes/create-with-ai")
+async def create_resume_with_ai(body: CreateResumeAIRequest, db=Depends(get_db)):
+    """Create a complete ATS-friendly resume from scratch using local AI (with safe deterministic fallback)."""
+    resume_text = _deterministic_resume_text(body)
+    ai_used = False
+    try:
+        sys_prompt = (
+            "Create a clean, plain-text, single-column ATS-friendly resume using ONLY the facts provided by the user. "
+            "Use standard uppercase headings: PROFESSIONAL SUMMARY, TECHNICAL SKILLS, PROFESSIONAL EXPERIENCE, PROJECTS, EDUCATION (omit empty sections). "
+            "STRICT RULE: NEVER invent companies, degrees, dates, certifications, metrics, percentages, or skills not supplied by the user. "
+            "Output ONLY the resume text with no markdown code fences or commentary."
+        )
+        raw, _ = await asyncio.wait_for(
+            engine.ollama_client.chat(
+                messages=[
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": json.dumps(body.model_dump())},
+                ],
+                temperature=0.3,
+            ),
+            timeout=30.0,
+        )
+        cleaned = raw.replace("```", "").strip()
+        if len(cleaned) >= 60 and body.full_name.split()[0].lower() in cleaned.lower():
+            resume_text = cleaned
+            ai_used = True
+    except Exception:
+        ai_used = False
+
+    safe_stem = "".join(
+        c if c.isalnum() or c in "_-" else "_"
+        for c in f"{body.full_name.strip()}_{body.target_role.strip()}_AI_Resume"
+    ).strip("_")[:120] or "AI_Resume"
+    filename = f"{safe_stem}.docx"
+    raw_bytes = engine.export(resume_text, "docx")
+
+    parsed = engine.parse(resume_text)
+    skill_data = engine.skills(resume_text)
+    profile = {**parsed, **skill_data}
+    if not profile.get("full_name"):
+        profile["full_name"] = body.full_name.strip()
+    if body.email and not profile.get("email"):
+        profile["email"] = body.email.strip()
+    if body.phone and not profile.get("phone"):
+        profile["phone"] = body.phone.strip()
+    if body.location and not profile.get("location"):
+        profile["location"] = body.location.strip()
+
+    doc_data = {
+        "text": resume_text,
+        "draft_text": resume_text,
+        "profile": profile,
+        "selected_template": body.template or "modern_pro",
+        "job": {"role": body.target_role.strip(), "description": "", "level": "", "industry": "", "required": ""},
+        "warnings": [],
+        "issues": [],
+        "created_from_scratch": True,
+        "ai_generated": ai_used,
+    }
+    r = Resume(
+        name=filename,
+        raw=raw_bytes,
+        data=doc_data,
+        history=[
+            {
+                "stage": "Created from scratch with AI" if ai_used else "Created from scratch",
+                "time": datetime.now(timezone.utc).isoformat(),
+            }
+        ],
+    )
+    db.add(r)
+    db.commit()
+    return {**summary(r), "ai_generated": ai_used}
+
+
 @router.get("/resumes")
 def versions(db=Depends(get_db)):
     return [
@@ -142,6 +274,76 @@ def save_draft(id: int, body: DraftSave, db=Depends(get_db)):
     r.data = d
     db.commit()
     return {"id": r.id, "saved": True, "selected_template": body.selected_template}
+
+
+class AssistantRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    draft_text: str = Field("", max_length=80000)
+    target_role: str = Field("", max_length=160)
+    action: str = Field("chat", max_length=64)
+
+
+@router.post("/resumes/{id}/assistant")
+async def resume_assistant(id: int, body: AssistantRequest, db=Depends(get_db)):
+    """Local LLM chat assistant for tailoring, rewriting summaries, and polishing resume text."""
+    r = find(db, id)
+    d = _ensure_extracted(r, db)
+    resume_text = (body.draft_text or d.get("draft_text") or d.get("text") or "")[:7000]
+    role = body.target_role.strip() or (d.get("job") or {}).get("role") or "Software Developer"
+    system_prompt = (
+        "You are an honest, concise AI Resume Assistant inside SpeakPro AI. "
+        "Help the candidate improve their resume wording, summary, bullet clarity, and ATS keywords. "
+        "STRICT RULE: NEVER invent companies, degrees, dates, metrics, percentages, or skills not present in the resume "
+        "or explicitly stated by the user. If a metric is missing, ask them for the real figure or use a clean placeholder like '[X%]'. "
+        "Return a valid JSON object with keys: "
+        "reply (string, concise helpful guidance), "
+        "original_snippet (string or null, exact short line from resume if suggesting a direct edit), "
+        "suggested_text (string or null, improved replacement text using only truthful facts)."
+    )
+    user_payload = json.dumps(
+        {
+            "action": body.action,
+            "target_role": role,
+            "user_request": body.message,
+            "resume_text": resume_text,
+        }
+    )
+    try:
+        raw, _ = await asyncio.wait_for(
+            engine.ollama_client.chat(
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_payload},
+                ],
+                temperature=0.35,
+            ),
+            timeout=35.0,
+        )
+        parsed: dict = {}
+        try:
+            start = raw.find("{")
+            end = raw.rfind("}")
+            if start != -1 and end != -1 and end > start:
+                parsed = json.loads(raw[start : end + 1])
+        except Exception:
+            parsed = {}
+        return {
+            "reply": str(parsed.get("reply") or raw.strip() or "Here is a suggested improvement based on your resume."),
+            "original_snippet": parsed.get("original_snippet"),
+            "suggested_text": parsed.get("suggested_text"),
+            "action": body.action,
+        }
+    except Exception:
+        return {
+            "reply": (
+                "Local AI (Ollama) is currently unavailable or timed out. "
+                "You can still edit your resume directly, switch templates, and export a clean ATS-friendly PDF. "
+                "Retry once Ollama is running."
+            ),
+            "original_snippet": None,
+            "suggested_text": None,
+            "action": body.action,
+        }
 
 
 class StyledExportRequest(BaseModel):

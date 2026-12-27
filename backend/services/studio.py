@@ -914,46 +914,46 @@ def issues(doc, report):
 
 RESUME_TEMPLATES = [
     {
-        "id": "classic_professional",
-        "name": "Classic Professional",
-        "description": "Balanced traditional layout with clear section dividers.",
-        "default_font": "Times-Roman",
-        "default_accent": "#1e293b",
-    },
-    {
-        "id": "modern_minimal",
-        "name": "Modern Minimal",
-        "description": "Clean contemporary hierarchy with generous whitespace.",
+        "id": "modern_pro",
+        "name": "Modern Pro",
+        "description": "Sleek accent header with clean modern hierarchy.",
         "default_font": "Helvetica",
         "default_accent": "#6d28d9",
     },
     {
-        "id": "software_engineer",
-        "name": "Software Engineer",
-        "description": "Structured technical layout highlighting skills and projects.",
+        "id": "minimal_clean",
+        "name": "Minimal Clean",
+        "description": "Single-column, ultra-readable ATS-friendly layout.",
+        "default_font": "Helvetica",
+        "default_accent": "#0f172a",
+    },
+    {
+        "id": "creative_bold",
+        "name": "Creative Bold",
+        "description": "Distinct color accents with structured visual contrast.",
         "default_font": "Helvetica",
         "default_accent": "#2563eb",
     },
     {
         "id": "executive",
         "name": "Executive",
-        "description": "Authoritative header and refined typography for senior leaders.",
+        "description": "Centered authoritative header for senior leadership roles.",
         "default_font": "Times-Roman",
         "default_accent": "#0f172a",
     },
     {
-        "id": "clean_ats",
-        "name": "Clean ATS",
-        "description": "Single-column, ultra-readable layout engineered for ATS parsers.",
-        "default_font": "Helvetica",
-        "default_accent": "#0f172a",
-    },
-    {
-        "id": "fresher",
-        "name": "Fresher",
-        "description": "Highlights education, projects, and core skills for early-career talent.",
+        "id": "tech_developer",
+        "name": "Tech Developer",
+        "description": "Tailored layout highlighting skills, stack, and projects.",
         "default_font": "Helvetica",
         "default_accent": "#0d9488",
+    },
+    {
+        "id": "professional",
+        "name": "Professional",
+        "description": "Balanced classic structure with clear section dividers.",
+        "default_font": "Times-Roman",
+        "default_accent": "#1e293b",
     },
 ]
 
@@ -990,17 +990,18 @@ def export_styled_pdf(
         accent_color = "#1e293b"
     accent = colors.HexColor(accent_color)
 
-    if template in ("executive", "classic_professional"):
-        header_align = 1 if template == "executive" else 0
+    if template in ("executive",):
+        header_align = 1
     else:
         header_align = 0
 
+    is_clean = template in ("minimal_clean", "clean_ats")
     name_style = ParagraphStyle(
         "ResumeName",
         fontName=bold_font,
         fontSize=safe_size + (7 if template == "executive" else 5),
         leading=safe_size + 11,
-        textColor=accent if template != "clean_ats" else colors.black,
+        textColor=colors.black if is_clean else accent,
         alignment=header_align,
         spaceAfter=4,
     )
@@ -1009,7 +1010,7 @@ def export_styled_pdf(
         fontName=bold_font,
         fontSize=safe_size + 1.5,
         leading=safe_leading + 2,
-        textColor=accent if template != "clean_ats" else colors.black,
+        textColor=colors.black if is_clean else accent,
         spaceBefore=10,
         spaceAfter=3,
     )
@@ -1048,11 +1049,11 @@ def export_styled_pdf(
         if first_nonempty:
             story.append(Paragraph(escape(stripped), name_style))
             first_nonempty = False
-            if template in ("modern_minimal", "software_engineer", "executive"):
+            if template in ("modern_pro", "creative_bold", "tech_developer", "executive", "modern_minimal", "software_engineer"):
                 story.append(
                     HRFlowable(
                         width="100%",
-                        thickness=1.2,
+                        thickness=1.4 if template == "creative_bold" else 1.2,
                         color=accent,
                         spaceAfter=6,
                     )
@@ -1060,12 +1061,12 @@ def export_styled_pdf(
             continue
         if heading_pattern.match(stripped):
             story.append(Paragraph(escape(stripped.upper()), heading_style))
-            if template != "clean_ats":
+            if not is_clean:
                 story.append(
                     HRFlowable(
                         width="100%",
                         thickness=0.6,
-                        color=accent if template != "classic_professional" else colors.HexColor("#94a3b8"),
+                        color=colors.HexColor("#94a3b8") if template in ("professional", "classic_professional") else accent,
                         spaceAfter=3,
                     )
                 )

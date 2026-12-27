@@ -47,12 +47,12 @@ def test_templates_draft_and_multipage_styled_pdf_export(tmp_path, monkeypatch) 
         assert tpls.status_code == 200
         ids = [t["id"] for t in tpls.json()]
         assert ids == [
-            "classic_professional",
-            "modern_minimal",
-            "software_engineer",
+            "modern_pro",
+            "minimal_clean",
+            "creative_bold",
             "executive",
-            "clean_ats",
-            "fresher",
+            "tech_developer",
+            "professional",
         ]
 
         # 2. Upload long DOCX
@@ -131,5 +131,39 @@ def test_templates_draft_and_multipage_styled_pdf_export(tmp_path, monkeypatch) 
             )
         finally:
             account_id.reset(other)
+        # 6. Create CV from scratch with AI (falls back safely if Ollama unavailable)
+        ai_cv = c.post(
+            "/api/v1/resumes/create-with-ai",
+            json={
+                "full_name": "Anil Kumar",
+                "target_role": "Full Stack Developer",
+                "email": "anil@example.com",
+                "skills": "React.js, Next.js, FastAPI, Python",
+                "experience_notes": "Built real-time interview and voice apps.",
+                "education": "BCA - LPU",
+                "template": "modern_pro",
+            },
+        )
+        assert ai_cv.status_code == 200, ai_cv.text
+        new_id = ai_cv.json()["id"]
+        fetched = c.get(f"/api/v1/resumes/{new_id}")
+        assert fetched.status_code == 200
+        assert "Anil Kumar" in fetched.json()["text"] or "ANIL KUMAR" in fetched.json()["text"]
+        assert "React.js" in fetched.json()["text"]
+        # Starting an interview with the scratch-built resume works immediately
+        iv = c.post(
+            "/api/v1/interviews/generate",
+            json={
+                "resume_id": new_id,
+                "focus_mode": "practice",
+                "job": {"role": "Full Stack Developer", "description": ""},
+                "name": "Anil Kumar",
+                "interview_type": "Technical Interview",
+                "difficulty": "Intermediate",
+                "duration_minutes": 30,
+            },
+        )
+        assert iv.status_code == 200, iv.text
+
     finally:
         account_id.reset(tok)
