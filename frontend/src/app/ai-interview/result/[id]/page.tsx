@@ -159,7 +159,7 @@ export default function InterviewResultPage() {
   const elapsedSec = iv.progress.elapsed_seconds % 60;
 
   return (
-    <main className="mx-auto max-w-7xl space-y-5 p-4 md:p-6">
+    <main className="space-y-3 p-0 md:p-0">
       {/* Hero Banner */}
       <header className="relative overflow-hidden rounded-3xl border border-violet-500/25 bg-[#0c1029] p-6 shadow-2xl">
         <div
@@ -194,11 +194,10 @@ export default function InterviewResultPage() {
 
           <div className="flex items-center gap-3">
             <div
-              className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${
-                notAssessedYet
+              className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${notAssessedYet
                   ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/40"
                   : "bg-emerald-500 text-white shadow-[0_0_20px_rgba(16,185,129,0.45)]"
-              }`}
+                }`}
             >
               {notAssessedYet ? (
                 <Info className="h-5 w-5" />
@@ -208,9 +207,8 @@ export default function InterviewResultPage() {
             </div>
             <div>
               <h2
-                className={`text-sm font-bold ${
-                  notAssessedYet ? "text-amber-300" : "text-emerald-300"
-                }`}
+                className={`text-sm font-bold ${notAssessedYet ? "text-amber-300" : "text-emerald-300"
+                  }`}
               >
                 {notAssessedYet ? "Not Assessed Yet" : "Interview Completed"}
               </h2>
@@ -443,11 +441,10 @@ export default function InterviewResultPage() {
                 onClick={() =>
                   setTab(tid as "analysis" | "strengths" | "improve" | "tips")
                 }
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
-                  tab === tid
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${tab === tid
                     ? "bg-gradient-to-r from-violet-600 to-indigo-500 text-white shadow-[0_0_20px_rgba(124,58,237,0.45)]"
                     : "text-slate-300 hover:bg-white/5 hover:text-white"
-                }`}
+                  }`}
               >
                 <Icon className="h-3.5 w-3.5" /> {label}
               </button>
@@ -500,9 +497,8 @@ export default function InterviewResultPage() {
                         </div>
                         <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
                           <div
-                            className={`h-full rounded-full bg-gradient-to-r ${
-                              BAR_COLORS[idx % BAR_COLORS.length]
-                            }`}
+                            className={`h-full rounded-full bg-gradient-to-r ${BAR_COLORS[idx % BAR_COLORS.length]
+                              }`}
                             style={{ width: `${Math.max(4, c.value)}%` }}
                           />
                         </div>

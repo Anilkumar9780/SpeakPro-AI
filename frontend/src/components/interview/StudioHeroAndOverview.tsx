@@ -118,8 +118,8 @@ export function StudioHero({
                 aria-pressed={active}
                 onClick={() => onSelectTab(i)}
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all md:text-[13px] ${active
-                    ? "bg-gradient-to-r from-violet-600 to-indigo-500 text-white shadow-[0_0_24px_rgba(124,58,237,0.55)]"
-                    : "text-slate-300 hover:bg-white/10 hover:text-white"
+                  ? "bg-gradient-to-r from-violet-600 to-indigo-500 text-white shadow-[0_0_24px_rgba(124,58,237,0.55)]"
+                  : "text-slate-300 hover:bg-white/10 hover:text-white"
                   }`}
               >
                 {active && <Play className="h-3 w-3 fill-white" />}

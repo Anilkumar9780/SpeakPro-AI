@@ -168,3 +168,127 @@ h4,
 *::-webkit-scrollbar-thumb:hover {
   background-color: var(--scrollbar-thumb-hover);
 }
+
+/* ==========================================================================
+   Light Mode compatibility layer for Interview Studio & Resume Workspace
+   Keeps hero banners sleek dark indigo while rendering cards, inputs,
+   dropdowns, tabs, and typography crisp and high-contrast on light surfaces.
+   ========================================================================== */
+html:not(.dark) main [class*="bg-[#10142f]"],
+html:not(.dark) main [class*="bg-[#0d112b]"],
+html:not(.dark) main [class*="bg-[#0e122c]"],
+html:not(.dark) main [class*="bg-[#13183b]"],
+html:not(.dark) main [class*="bg-[#14193d]"] {
+  background: #ffffff !important;
+  background-image: none !important;
+  border-color: #e2e6f5 !important;
+  box-shadow: 0 8px 28px -12px rgba(15, 23, 42, 0.08) !important;
+}
+
+html:not(.dark) main [class*="bg-[#151a3c]"],
+html:not(.dark) main [class*="bg-[#121738]"],
+html:not(.dark) main [class*="bg-[#0b0f26]"] {
+  background: #f5f6ff !important;
+  border-color: #dce1f5 !important;
+}
+
+html:not(.dark) main [class*="bg-[#090c1f]"],
+html:not(.dark) main [class*="bg-[#070a18]"] {
+  background: #eef0fb !important;
+}
+
+/* Emerald arc card in light mode */
+html:not(.dark) main [class*="from-[#0d1f2d]"] {
+  background: linear-gradient(180deg, #ecfdf5 0%, #ffffff 100%) !important;
+  border-color: #a7f3d0 !important;
+}
+
+/* High-contrast text outside dark hero banners */
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) .text-white:not([class*="bg-violet-600"]):not([class*="bg-emerald-500"]):not([class*="bg-emerald-600"]):not([class*="bg-indigo-"]):not([class*="bg-sky-500"]):not([class*="bg-slate-900"]):not([class*="from-violet-"]):not([class*="from-emerald-"]) {
+  color: #0b1026 !important;
+}
+
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="text-slate-100"],
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="text-slate-200"] {
+  color: #1e293b !important;
+}
+
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="text-slate-300"],
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="text-slate-400"] {
+  color: #475569 !important;
+}
+
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="text-violet-200"],
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="text-violet-300"],
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="text-violet-100"] {
+  color: #5b21b6 !important;
+}
+
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="text-emerald-300"],
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="text-emerald-400"] {
+  color: #047857 !important;
+}
+
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="text-amber-200"],
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="text-amber-300"] {
+  color: #b45309 !important;
+}
+
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="text-sky-300"] {
+  color: #0369a1 !important;
+}
+
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="text-rose-300"] {
+  color: #be123c !important;
+}
+
+/* Borders & subtle translucent surfaces inside light cards */
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="border-white/10"],
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="border-white/15"],
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="border-white/5"] {
+  border-color: #e2e6f5 !important;
+}
+
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="bg-white/5"],
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="bg-white/[0.03]"],
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="bg-white/[0.04]"] {
+  background-color: #f3f4ff !important;
+}
+
+html:not(.dark) main > :not(header[class*="bg-[#0c1029]"]):not(section[class*="bg-[#0c1029]"]) [class*="bg-white/10"] {
+  background-color: #e7e9fb !important;
+}
+
+/* Keep SVG gauge numbers dark in light mode */
+html:not(.dark) main svg text.fill-white {
+  fill: #0b1026 !important;
+}
+
+/* Keep buttons with solid purple/gradient backgrounds crisp white text */
+html:not(.dark) main button[class*="from-violet-600"],
+html:not(.dark) main a[class*="from-violet-600"],
+html:not(.dark) main button[class*="bg-violet-600"],
+html:not(.dark) main a[class*="bg-violet-600"],
+html:not(.dark) main button[class*="bg-emerald-600"],
+html:not(.dark) main a[class*="bg-emerald-600"] {
+  color: #ffffff !important;
+}
+
+/* Crisp dropdown option text & background in light mode */
+html:not(.dark) main select option {
+  background-color: #ffffff !important;
+  color: #0b1026 !important;
+}
+
+/* Keep form inputs & textareas crisp in light mode */
+html:not(.dark) main input:not([type="color"]):not([type="range"]),
+html:not(.dark) main select,
+html:not(.dark) main textarea {
+  color: #0b1026;
+}
+
+/* Boost CTA gradient card stays readable in light mode */
+html:not(.dark) main [class*="from-violet-700/40"] {
+  background: linear-gradient(135deg, #ede9fe 0%, #e0e7ff 55%, #ffffff 100%) !important;
+  border-color: #c4b5fd !important;
+}
