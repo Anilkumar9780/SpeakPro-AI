@@ -23,6 +23,7 @@ import {
 } from "@/components/interview/MyResumesTabView";
 import { JobMatchTabView } from "@/components/interview/JobMatchTabView";
 import { PerformanceTabView } from "@/components/interview/PerformanceTabView";
+import { AIInterviewsTabView } from "@/components/interview/AIInterviewsTabView";
 
 const tabs = [
   "Overview",
@@ -344,11 +345,10 @@ export default function Studio() {
         />
       )}
       {tab === 3 && (
-        <AIInterviewsLanding
+        <AIInterviewsTabView
           runs={runs}
-          latest={latest}
-          scores={scores}
-          retry={retry}
+          incomplete={incomplete}
+          versions={versions}
         />
       )}
       {tab === 4 && <PerformanceTabView runs={runs} retry={retry} />}
