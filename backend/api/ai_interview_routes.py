@@ -11,16 +11,34 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.ai.ollama_client import ollama_client
+from backend.services.ai_interview_service import (
+    candidate_message,
+    decide,
+    similar_question,
+)
 from backend.api.voice_ws import _pop_speakable_phrase
 from backend.core.config import settings
 from backend.core.security import require_local_or_authenticated
 from backend.database.db import SessionLocal, get_db
-from backend.database.models import AIInterviewSession, AIInterviewTurn, AppSettingsModel
+from backend.database.models import (
+    AIInterviewSession,
+    AIInterviewTurn,
+    AppSettingsModel,
+)
 from backend.orchestration.model_manager import model_manager
 from backend.orchestration.orchestrator import ai_orchestrator
 from backend.orchestration.services import (
@@ -107,7 +125,9 @@ def _grounded_question(question, turns):
     ):
         return False
     return all(
-        question.strip().casefold() != t.question_text.strip().casefold() for t in turns
+        question.strip().casefold() != t.question_text.strip().casefold()
+        and not similar_question(question, t.question_text)
+        for t in turns
     )
 
 
@@ -172,7 +192,9 @@ def _compute_progress(session: AIInterviewSession) -> dict[str, Any]:
     }
 
 
-def _serialize_session(s: AIInterviewSession, include_turns: bool = False) -> dict[str, Any]:
+def _serialize_session(
+    s: AIInterviewSession, include_turns: bool = False
+) -> dict[str, Any]:
     data: dict[str, Any] = {
         "id": s.id,
         "candidate_name": s.candidate_name,
@@ -189,10 +211,16 @@ def _serialize_session(s: AIInterviewSession, include_turns: bool = False) -> di
         "focus_mode": s.focus_mode,
         "status": s.status,
         "resume_filename": s.resume_filename,
-        "has_resume": bool(s.resume_text),
+        "has_resume": bool(
+            s.resume_text or (s.extracted_resume or {}).get("source_id")
+        ),
         "job_description": s.job_description,
         "extracted_resume": s.extracted_resume or {},
-        "interview_plan": s.interview_plan or {},
+        "interview_plan": {
+            k: v
+            for k, v in (s.interview_plan or {}).items()
+            if k != "context" and (s.focus_mode != "strict" or k != "questions")
+        },
         "progress": _compute_progress(s),
         "focus_interruptions": s.focus_interruptions,
         "focus_events": s.focus_events or [],
@@ -248,7 +276,9 @@ def create_interview(
         preferred_language=payload.preferred_language,
         difficulty=payload.difficulty,
         duration_minutes=payload.duration_minutes,
-        focus_mode=payload.focus_mode if payload.focus_mode in ("practice", "strict") else "practice",
+        focus_mode=payload.focus_mode
+        if payload.focus_mode in ("practice", "strict")
+        else "practice",
         job_description=payload.job_description,
         interview_plan=plan,
         status="setup",
@@ -275,9 +305,16 @@ async def upload_interview_resume(
 
     extracted = await analyze_resume_and_jd(resume_text, job_description)
     if interview_id:
-        session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
+        session = (
+            db.query(AIInterviewSession)
+            .filter(AIInterviewSession.id == interview_id)
+            .first()
+        )
         if not session:
             raise HTTPException(status_code=404, detail="Interview not found.")
+        if (session.interview_plan or {}).get("context"):
+            raise HTTPException(409, "Create a new attempt to change the resume.")
+        ai_orchestrator.pop_prepared_intro(session.id)
         session.resume_filename = resume_file.filename
         session.resume_text = resume_text
         if job_description:
@@ -299,7 +336,7 @@ async def upload_interview_resume(
             "interview_id": session.id,
             "filename": session.resume_filename,
             "extracted_resume": extracted,
-            "interview_plan": session.interview_plan,
+            "interview_plan": _serialize_session(session)["interview_plan"],
             "message": "We have analyzed your resume and prepared a personalized interview.",
         }
 
@@ -316,11 +353,20 @@ async def analyze_existing_interview(
     _auth=Depends(require_local_or_authenticated),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
     if not session:
         raise HTTPException(status_code=404, detail="Interview not found.")
-    extracted = await analyze_resume_and_jd(session.resume_text, session.job_description)
+    if (session.interview_plan or {}).get("context"):
+        raise HTTPException(409, "Use My Resumes to review this version.")
+    extracted = await analyze_resume_and_jd(
+        session.resume_text, session.job_description
+    )
     session.extracted_resume = extracted
+    ai_orchestrator.pop_prepared_intro(session.id)
     session.interview_plan = generate_interview_plan(
         target_role=session.target_role,
         interview_type=session.interview_type,
@@ -341,11 +387,20 @@ def update_interview(
     _auth=Depends(require_local_or_authenticated),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
     if not session:
         raise HTTPException(status_code=404, detail="Interview not found.")
+    if (session.interview_plan or {}).get("context"):
+        raise HTTPException(
+            409, "Create a new attempt to change a confirmed interview."
+        )
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(session, field, value)
+    ai_orchestrator.pop_prepared_intro(interview_id)
     session.interview_plan = generate_interview_plan(
         target_role=session.target_role,
         interview_type=session.interview_type,
@@ -370,8 +425,14 @@ def list_interview_history(
         .limit(50)
         .all()
     )
-    completed = [s for s in sessions if s.status == "completed" and s.overall_score is not None]
-    avg_score = round(sum(s.overall_score for s in completed) / len(completed), 1) if completed else None
+    completed = [
+        s for s in sessions if s.status == "completed" and s.overall_score is not None
+    ]
+    avg_score = (
+        round(sum(s.overall_score for s in completed) / len(completed), 1)
+        if completed
+        else None
+    )
     weak_skills: list[str] = []
     for s in completed[:5]:
         for w in (s.report or {}).get("weak_areas") or []:
@@ -383,7 +444,11 @@ def list_interview_history(
         "stats": {
             "total_interviews": len(sessions),
             "completed_interviews": len(completed),
-            "incomplete_interviews": sum(1 for s in sessions if s.status in ("setup", "ready", "in_progress", "paused")),
+            "incomplete_interviews": sum(
+                1
+                for s in sessions
+                if s.status in ("setup", "ready", "in_progress", "paused")
+            ),
             "average_practice_score": avg_score,
             "skills_to_improve": weak_skills[:6],
         },
@@ -396,7 +461,11 @@ def get_interview(
     _auth=Depends(require_local_or_authenticated),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
     if not session:
         raise HTTPException(status_code=404, detail="Interview not found.")
     return _serialize_session(session, include_turns=True)
@@ -408,14 +477,20 @@ def get_interview_progress(
     _auth=Depends(require_local_or_authenticated),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
     if not session:
         raise HTTPException(status_code=404, detail="Interview not found.")
     return _compute_progress(session)
 
 
 @ai_interview_router.post("/{interview_id}/warmup")
-async def warm_interview_voice(interview_id: int, _auth=Depends(require_local_or_authenticated)) -> dict[str, Any]:
+async def warm_interview_voice(
+    interview_id: int, _auth=Depends(require_local_or_authenticated)
+) -> dict[str, Any]:
     return await asyncio.to_thread(tts_service.warmup)
 
 
@@ -426,10 +501,18 @@ async def prepare_interview_session(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Pre-generate personalized opening audio and warm up models before Start Interview."""
-    session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
     if not session:
         raise HTTPException(status_code=404, detail="Interview not found.")
     cfg = db.query(AppSettingsModel).first()
+    if session.status == "completed":
+        raise HTTPException(409, "This interview is complete. Create a retry.")
+    if any(t.question_text for t in session.turns):
+        return {"ready": True, "resume": True, "interview_id": interview_id}
     prepared = await ai_orchestrator.prepare_interview_intro(
         session,
         voice=cfg.tts_voice if cfg else settings.tts_voice,
@@ -450,9 +533,15 @@ def start_interview(
     _auth=Depends(require_local_or_authenticated),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
     if not session:
         raise HTTPException(status_code=404, detail="Interview not found.")
+    if session.status == "completed":
+        raise HTTPException(409, "Start a new attempt.")
     if not session.started_at:
         session.started_at = datetime.utcnow()
     session.status = "in_progress"
@@ -467,7 +556,11 @@ def pause_interview(
     _auth=Depends(require_local_or_authenticated),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
     if not session:
         raise HTTPException(status_code=404, detail="Interview not found.")
     session.status = "paused"
@@ -482,7 +575,11 @@ def resume_interview(
     _auth=Depends(require_local_or_authenticated),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
     if not session:
         raise HTTPException(status_code=404, detail="Interview not found.")
     session.status = "in_progress"
@@ -498,7 +595,11 @@ def record_interview_event(
     _auth=Depends(require_local_or_authenticated),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
     if not session:
         raise HTTPException(status_code=404, detail="Interview not found.")
     events = list(session.focus_events or [])
@@ -526,10 +627,16 @@ async def create_coding_challenge_for_interview(
     _auth=Depends(require_local_or_authenticated),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
     if not session:
         raise HTTPException(status_code=404, detail="Interview not found.")
-    challenge = await generate_coding_challenge(session.target_role, session.difficulty, language)
+    challenge = await generate_coding_challenge(
+        session.target_role, session.difficulty, language
+    )
     session.coding_challenge = challenge
     db.commit()
     return challenge
@@ -542,10 +649,17 @@ async def submit_coding_challenge(
     _auth=Depends(require_local_or_authenticated),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
     if not session:
         raise HTTPException(status_code=404, detail="Interview not found.")
-    challenge = session.coding_challenge or {"title": "Coding Challenge", "description": ""}
+    challenge = session.coding_challenge or {
+        "title": "Coding Challenge",
+        "description": "",
+    }
     result = await review_coding_submission(challenge, payload.code, payload.language)
     session.coding_submission = {
         "language": payload.language,
@@ -564,7 +678,11 @@ async def complete_interview(
     _auth=Depends(require_local_or_authenticated),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
     if not session:
         raise HTTPException(status_code=404, detail="Interview not found.")
     turns = (
@@ -573,8 +691,15 @@ async def complete_interview(
         .order_by(AIInterviewTurn.id.asc())
         .all()
     )
-    session.elapsed_seconds=max(session.elapsed_seconds,min(elapsed_seconds,session.duration_minutes*60))
-    session.core_questions_asked=_answered_core(turns)
+    if session.status == "completed" and session.report:
+        return {
+            "interview": _serialize_session(session, include_turns=True),
+            "report": session.report,
+        }
+    session.elapsed_seconds = max(
+        session.elapsed_seconds, min(elapsed_seconds, session.duration_minutes * 60)
+    )
+    session.core_questions_asked = _answered_core(turns)
     report = await generate_interview_report(session, turns)
     session.status = "completed"
     session.completed_at = datetime.utcnow()
@@ -582,7 +707,10 @@ async def complete_interview(
     session.overall_score = report.get("overall_score")
     db.commit()
     db.refresh(session)
-    return {"interview": _serialize_session(session, include_turns=True), "report": report}
+    return {
+        "interview": _serialize_session(session, include_turns=True),
+        "report": report,
+    }
 
 
 @ai_interview_router.get("/{interview_id}/evaluation")
@@ -592,7 +720,11 @@ async def get_interview_report(
     _auth=Depends(require_local_or_authenticated),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
     if not session:
         raise HTTPException(status_code=404, detail="Interview not found.")
     if not session.report:
@@ -605,7 +737,10 @@ async def get_interview_report(
         session.report = await generate_interview_report(session, turns)
         session.overall_score = session.report.get("overall_score")
         db.commit()
-    return {"interview": _serialize_session(session, include_turns=True), "report": session.report}
+    return {
+        "interview": _serialize_session(session, include_turns=True),
+        "report": session.report,
+    }
 
 
 @ai_interview_router.delete("/{interview_id}")
@@ -614,7 +749,11 @@ def delete_interview(
     _auth=Depends(require_local_or_authenticated),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
-    session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
     if not session:
         raise HTTPException(status_code=404, detail="Interview not found.")
     ai_orchestrator.pop_prepared_intro(interview_id)
@@ -627,9 +766,15 @@ def delete_interview(
 async def ai_interview_ws(websocket: WebSocket, interview_id: int) -> None:
     await websocket.accept()
     db = SessionLocal()
-    session = db.query(AIInterviewSession).filter(AIInterviewSession.id == interview_id).first()
-    if not session:
-        await websocket.send_text(json.dumps({"type": "error", "message": "Interview session not found."}))
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
+    if not session or session.status == "completed":
+        await websocket.send_text(
+            json.dumps({"type": "error", "message": "Interview session not found."})
+        )
         await websocket.close()
         db.close()
         return
@@ -670,6 +815,14 @@ async def ai_interview_ws(websocket: WebSocket, interview_id: int) -> None:
             {
                 "type": "state_change",
                 "state": new_state.value,
+                "lifecycle": {
+                    "INITIALIZING": "PREPARING",
+                    "SESSION_READY": "READY",
+                    "GENERATING_FIRST_QUESTION": "INTRODUCTION",
+                    "WAITING_FOR_CANDIDATE": "LISTENING",
+                    "CANDIDATE_THINKING": "THINKING_PAUSE",
+                    "GENERATING_NEXT_QUESTION": "GENERATING_FOLLOWUP",
+                }.get(new_state.value, new_state.value),
                 "status_label": STATUS_LABELS.get(new_state, ""),
             }
         )
@@ -687,11 +840,21 @@ async def ai_interview_ws(websocket: WebSocket, interview_id: int) -> None:
             await _generate_question(turn_id, **kwargs)
         except Exception as exc:
             db.rollback()
-            logging.exception("Interview %s turn %s failed", interview_id, turn_id)
+            logging.error(
+                "Interview %s turn %s failed (%s)",
+                interview_id,
+                turn_id,
+                type(exc).__name__,
+            )
             if turn_id == state["active_turn_id"]:
                 state["ai_speaking"] = False
                 await _emit_state(InterviewState.ERROR)
-                await _send_json({"type": "error", "message": f"{type(exc).__name__}: {exc}"})
+                await _send_json(
+                    {
+                        "type": "error",
+                        "message": "Could not prepare the next spoken question. Retry or reconnect.",
+                    }
+                )
 
     async def _generate_question(
         turn_id: int,
@@ -719,6 +882,7 @@ async def ai_interview_ws(websocket: WebSocket, interview_id: int) -> None:
             .order_by(AIInterviewTurn.id.asc())
             .all()
         )
+        action = "MOVE_NEXT_QUESTION"
         is_follow_up = False
         if not is_opening and turns:
             current = next(
@@ -739,16 +903,23 @@ async def ai_interview_ws(websocket: WebSocket, interview_id: int) -> None:
                 if done < boundary:
                     session.current_section_index = sec["index"]
                     break
-            is_follow_up = bool(
-                current
-                and current.answer_text
-                and not current.is_follow_up
-                and current.section_index == session.current_section_index
-                and len(current.answer_text.split()) >= 5
+            total = plan.get("total_core_questions", 12)
+            action = decide(
+                user_answer or "",
+                current,
+                done,
+                total,
+                session.current_section_index,
+                session.duration_minutes * 60 - session.elapsed_seconds,
+                turns,
             )
+            is_follow_up = action.startswith("ASK_") or action == "CHANGE_DIFFICULTY"
+            if is_follow_up:
+                session.current_question_index = max(0, done - 1)
             db.commit()
-            if done >= plan.get("total_core_questions", 12):
+            if action == "FINISH_INTERVIEW":
                 state["paused"] = True
+                await _emit_state(InterviewState.COMPLETED)
                 await _send_json(
                     {"type": "plan_complete", "progress": _compute_progress(session)}
                 )
@@ -760,7 +931,7 @@ async def ai_interview_ws(websocket: WebSocket, interview_id: int) -> None:
         q_placeholder = AIInterviewTurn(
             interview_id=session.id,
             section_index=sec_idx,
-            section_name=INTERVIEW_SECTIONS[sec_idx],
+            section_name=_compute_progress(session)["current_section_name"],
             question_index=int(session.current_question_index or 0),
             is_follow_up=is_follow_up,
             question_text="",
@@ -871,6 +1042,33 @@ async def ai_interview_ws(websocket: WebSocket, interview_id: int) -> None:
                     ),
                 }
             ]
+            messages.append(candidate_message(session))
+            planned = (session.interview_plan or {}).get("questions", [])
+            index = session.current_question_index
+            if index < len(planned):
+                spec = planned[index]
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": "Planning data only. "
+                        + json.dumps(
+                            {k: spec[k] for k in ("competency", "purpose", "evidence")}
+                        ),
+                    }
+                )
+            messages[0]["content"] += (
+                "\nDecision: "
+                + action
+                + ". "
+                + {
+                    "ASK_CLARIFICATION": "Clarify the ambiguous point.",
+                    "ASK_SCENARIO": "Change one constraint in the last example.",
+                    "ASK_TRADEOFF": "Probe a trade-off in their choice.",
+                    "ASK_EXAMPLE": "Ask for a concrete example.",
+                    "CHANGE_DIFFICULTY": "Increase problem complexity with a realistic failure scenario.",
+                    "MOVE_NEXT_SECTION": "Switch to the planned section now.",
+                }.get(action, "")
+            )
             for t in turns[-6:]:
                 if t.question_text:
                     messages.append({"role": "assistant", "content": t.question_text})
@@ -879,7 +1077,7 @@ async def ai_interview_ws(websocket: WebSocket, interview_id: int) -> None:
             if user_answer and messages[-1]["role"] != "user":
                 messages.append({"role": "user", "content": user_answer})
             messages[0]["content"] += (
-                "\nAsk only one direct question. Do not state or calculate candidate tenure, dates or quantities. No preamble."
+                "\nUse at most 22 words. No commentary. Never join unrelated facts. Ask only one direct question. Do not state or calculate candidate tenure, dates or quantities. No preamble."
             )
             for attempt in range(2):
                 full_reply = ""
@@ -977,28 +1175,41 @@ async def ai_interview_ws(websocket: WebSocket, interview_id: int) -> None:
             }
         )
 
+    call_key = ""
     try:
-        await _send_json({"type": "ready", "progress": _compute_progress(session)})
+        await _send_json(
+            {
+                "type": "ready",
+                "lifecycle": "READY",
+                "progress": _compute_progress(session),
+            }
+        )
         await _emit_state(InterviewState.SESSION_READY)
-        call_key = f"interview:{interview_id}"
+        call_key = f"interview:{interview_id}:{uuid.uuid4().hex}"
         model_manager.register_call_session(call_key)
 
         # Start opening greeting automatically if no valid turns exist yet
         existing_turns = (
             db.query(AIInterviewTurn)
-            .filter(AIInterviewTurn.interview_id == interview_id, AIInterviewTurn.question_text != "")
+            .filter(
+                AIInterviewTurn.interview_id == interview_id,
+                AIInterviewTurn.question_text != "",
+            )
             .count()
         )
         if existing_turns == 0:
             prepared = ai_orchestrator.pop_prepared_intro(interview_id)
             if prepared and prepared.get("audio_base64"):
+                await _emit_state(InterviewState.GENERATING_FIRST_QUESTION)
                 tid = _cancel_active_turn()
                 gen_id = state["active_generation_id"]
-                sec_idx = min(len(INTERVIEW_SECTIONS) - 1, int(session.current_section_index or 0))
+                sec_idx = min(
+                    len(INTERVIEW_SECTIONS) - 1, int(session.current_section_index or 0)
+                )
                 new_turn = AIInterviewTurn(
                     interview_id=session.id,
                     section_index=sec_idx,
-                    section_name=INTERVIEW_SECTIONS[sec_idx],
+                    section_name=_compute_progress(session)["current_section_name"],
                     question_index=0,
                     is_follow_up=False,
                     question_text=prepared["text"],
@@ -1047,11 +1258,16 @@ async def ai_interview_ws(websocket: WebSocket, interview_id: int) -> None:
                 )
             else:
                 tid = _cancel_active_turn()
-                active_task = asyncio.create_task(_stream_ai_question(tid, is_opening=True))
+                active_task = asyncio.create_task(
+                    _stream_ai_question(tid, is_opening=True)
+                )
         else:
             last_turn = (
                 db.query(AIInterviewTurn)
-                .filter(AIInterviewTurn.interview_id == interview_id, AIInterviewTurn.question_text != "")
+                .filter(
+                    AIInterviewTurn.interview_id == interview_id,
+                    AIInterviewTurn.question_text != "",
+                )
                 .order_by(AIInterviewTurn.id.desc())
                 .first()
             )
@@ -1060,17 +1276,17 @@ async def ai_interview_ws(websocket: WebSocket, interview_id: int) -> None:
                 state["current_turn_db_id"] = last_turn.id
                 turn_manager.start_new_question(last_turn.id)
                 if last_turn.answer_text:
-                    tid=_cancel_active_turn()
-                    active_task=asyncio.create_task(_stream_ai_question(tid))
+                    tid = _cancel_active_turn()
+                    active_task = asyncio.create_task(_stream_ai_question(tid))
                 else:
-                    state["opening"]=True
+                    state["opening"] = True
                     await _send_json(
-                    {
-                        "type": "resume_question",
-                        "question_text": last_turn.question_text,
-                        "progress": _compute_progress(session),
-                    }
-                )
+                        {
+                            "type": "resume_question",
+                            "question_text": last_turn.question_text,
+                            "progress": _compute_progress(session),
+                        }
+                    )
                 await _emit_state(InterviewState.WAITING_FOR_CANDIDATE)
 
         while True:
@@ -1094,62 +1310,110 @@ async def ai_interview_ws(websocket: WebSocket, interview_id: int) -> None:
                 elif mtype == "resume":
                     state["paused"] = False
                 elif mtype == "sync_timer":
-                    session.elapsed_seconds = min(session.duration_minutes*60,max(session.elapsed_seconds,int(data.get("elapsed_seconds", session.elapsed_seconds))))
+                    session.elapsed_seconds = min(
+                        session.duration_minutes * 60,
+                        max(
+                            session.elapsed_seconds,
+                            int(data.get("elapsed_seconds", session.elapsed_seconds)),
+                        ),
+                    )
                     db.commit()
                 elif mtype == "repeat_question" and state["current_question"]:
                     tid = _cancel_active_turn()
                     gen_id = state["active_generation_id"]
-                    state["ai_speaking"]=True
+                    state["ai_speaking"] = True
                     wav_bytes, tts_engine, tts_ms = await asyncio.to_thread(
-                        tts_service.synthesize_wav, state["current_question"], state["speaking_speed"], state["ai_voice"]
+                        tts_service.synthesize_wav,
+                        state["current_question"],
+                        state["speaking_speed"],
+                        state["ai_voice"],
                     )
+                    duration, words = compute_wav_duration_and_word_timings(
+                        wav_bytes, state["current_question"]
+                    )
+                    await _emit_state(InterviewState.AI_SPEAKING)
                     await _send_json(
                         {
                             "type": "ai_audio_chunk",
+                            "generationId": gen_id,
+                            "questionId": state["current_turn_db_id"],
+                            "audioDuration": duration,
+                            "wordTimings": words,
                             "session_id": session.id,
                             "turn_id": tid,
                             "generation_id": gen_id,
                             "audio_chunk_id": f"{gen_id}:0",
                             "seq": 0,
                             "text": state["current_question"],
-                            "audio_base64": base64.b64encode(wav_bytes).decode("ascii") if wav_bytes else "",
+                            "audio_base64": base64.b64encode(wav_bytes).decode("ascii")
+                            if wav_bytes
+                            else "",
                             "tts_engine": tts_engine,
                             "tts_ms": tts_ms,
                         }
                     )
-                    await _send_json({"type": "ai_complete", "generation_id": gen_id, "turn_id": tid,
-                                      "chunks": 1, "audio_bytes": len(wav_bytes)})
-                elif mtype == "retry_question":
+                    await _send_json(
+                        {
+                            "type": "ai_complete",
+                            "question_text": state["current_question"],
+                            "generation_id": gen_id,
+                            "turn_id": tid,
+                            "chunks": 1,
+                            "audio_bytes": len(wav_bytes),
+                        }
+                    )
+                elif mtype == "retry_question" and not state["ai_speaking"]:
                     tid = _cancel_active_turn()
                     is_open = not bool(state["current_question"])
-                    active_task = asyncio.create_task(_stream_ai_question(tid, is_opening=is_open))
+                    active_task = asyncio.create_task(
+                        _stream_ai_question(tid, is_opening=is_open)
+                    )
                 elif mtype == "barge_in":
                     tid = _cancel_active_turn()
                     await _send_json({"type": "barge_in_ack", "turn_id": tid})
                     await _send_json({"type": "status", "status": "listening"})
                 elif mtype == "ai_playback_ended":
-                    if data.get("generation_id", state["active_generation_id"]) != state["active_generation_id"]:
+                    if (
+                        data.get("generation_id", state["active_generation_id"])
+                        != state["active_generation_id"]
+                    ):
                         continue
                     if active_task and not active_task.done():
                         continue
                     state["opening"] = False
                     state["ai_speaking"] = False
                     await _emit_state(InterviewState.WAITING_FOR_CANDIDATE)
-                elif mtype == "text_turn":
+                elif mtype == "text_turn" and not (
+                    active_task and not active_task.done()
+                ):
                     text = str(data.get("text", "")).strip()
-                    if text and not state["paused"] and not state["opening"] and not state["ai_speaking"] and state["current_turn_db_id"] and not is_thought_incomplete(text)[0]:
+                    if (
+                        text
+                        and not state["paused"]
+                        and not state["opening"]
+                        and not state["ai_speaking"]
+                        and state["current_turn_db_id"]
+                        and not is_thought_incomplete(text)[0]
+                    ):
                         tid = _cancel_active_turn()
-                        active_task = asyncio.create_task(_stream_ai_question(tid, user_answer=text, duration_sec=3.0))
+                        active_task = asyncio.create_task(
+                            _stream_ai_question(tid, user_answer=text, duration_sec=3.0)
+                        )
 
             elif "bytes" in msg and msg["bytes"]:
                 if state["muted"] or state["paused"]:
                     continue
                 if state["opening"]:
                     continue
-                cleaned_pcm = noise_suppression_service.process_pcm16(msg["bytes"], vad.noise_floor)
+                cleaned_pcm = noise_suppression_service.process_pcm16(
+                    msg["bytes"], vad.noise_floor
+                )
                 if state["ai_speaking"]:
                     vad_res = vad.process_chunk(cleaned_pcm, ai_speaking=True)
-                    if vad_res["speech_started"] and turn_manager.first_question_delivered:
+                    if (
+                        vad_res["speech_started"]
+                        and turn_manager.first_question_delivered
+                    ):
                         tid = _cancel_active_turn()
                         await _send_json({"type": "barge_in_ack", "turn_id": tid})
                         await _emit_state(InterviewState.CANDIDATE_SPEAKING)
@@ -1167,7 +1431,16 @@ async def ai_interview_ws(websocket: WebSocket, interview_id: int) -> None:
                         InterviewState.GENERATING_NEXT_QUESTION,
                     ):
                         _cancel_active_turn()
-                        await _send_json({"type": "barge_in_ack", "turn_id": state["active_turn_id"]})
+                        current = db.get(AIInterviewTurn, state["current_turn_db_id"])
+                        if current and current.answer_text:
+                            current.answer_text = ""
+                            session.current_section_index = current.section_index
+                            session.current_question_index = current.question_index
+                            session.core_questions_asked = _answered_core(session.turns)
+                            db.commit()
+                        await _send_json(
+                            {"type": "barge_in_ack", "turn_id": state["active_turn_id"]}
+                        )
                     prev_state = turn_manager.state
                     turn_manager.on_active_speech_frame(20.0)
                     if prev_state != turn_manager.state:
@@ -1175,17 +1448,33 @@ async def ai_interview_ws(websocket: WebSocket, interview_id: int) -> None:
                 else:
                     if vad_res["utterance"]:
                         stt_res = await asyncio.to_thread(
-                            stt_service.transcribe_pcm16, vad_res["utterance"], 16000, state["whisper_model"]
+                            stt_service.transcribe_pcm16,
+                            vad_res["utterance"],
+                            16000,
+                            state["whisper_model"],
                         )
-                        logging.getLogger("uvicorn.error").info("Interview %s Whisper %s s in %s ms", interview_id, stt_res["duration_sec"], stt_res["latency_ms"])
+                        logging.getLogger("uvicorn.error").info(
+                            "Interview %s Whisper %s s in %s ms",
+                            interview_id,
+                            stt_res["duration_sec"],
+                            stt_res["latency_ms"],
+                        )
                         seg_text = stt_res.get("text", "").strip()
                         if seg_text:
-                            turn_manager.on_speech_segment(vad_res["utterance"], stt_res["duration_sec"] * 1000.0)
-                            turn_manager.answer.partial_transcript = merge_transcript_segments(
-                                turn_manager.answer.partial_transcript, seg_text
+                            turn_manager.on_speech_segment(
+                                vad_res["utterance"], stt_res["duration_sec"] * 1000.0
                             )
-                            if is_explicit_completion(turn_manager.answer.partial_transcript):
-                                turn_manager.answer.final_transcript = turn_manager.answer.partial_transcript
+                            turn_manager.answer.partial_transcript = (
+                                merge_transcript_segments(
+                                    turn_manager.answer.partial_transcript, seg_text
+                                )
+                            )
+                            if is_explicit_completion(
+                                turn_manager.answer.partial_transcript
+                            ):
+                                turn_manager.answer.final_transcript = (
+                                    turn_manager.answer.partial_transcript
+                                )
                                 turn_manager.answer.is_answer_complete = True
                                 await _emit_state(InterviewState.ANALYZING_ANSWER)
                                 tid = _cancel_active_turn()
@@ -1193,33 +1482,48 @@ async def ai_interview_ws(websocket: WebSocket, interview_id: int) -> None:
                                     _stream_ai_question(
                                         tid,
                                         user_answer=turn_manager.answer.final_transcript,
-                                        duration_sec=turn_manager.answer.speech_duration_ms / 1000.0,
+                                        duration_sec=turn_manager.answer.speech_duration_ms
+                                        / 1000.0,
                                     )
                                 )
                                 continue
 
                     previous = turn_manager.state
                     action = turn_manager.on_silence_frame(20.0)
-                    if action in ("evaluate", "finalize") and turn_manager.answer.partial_transcript.strip():
-                        incomplete, _ = is_thought_incomplete(turn_manager.answer.partial_transcript)
-                        if not incomplete or is_explicit_completion(turn_manager.answer.partial_transcript):
-                            turn_manager.answer.final_transcript = turn_manager.answer.partial_transcript.strip()
+                    if (
+                        action in ("evaluate", "finalize")
+                        and turn_manager.answer.partial_transcript.strip()
+                    ):
+                        incomplete, _ = is_thought_incomplete(
+                            turn_manager.answer.partial_transcript
+                        )
+                        if not incomplete or is_explicit_completion(
+                            turn_manager.answer.partial_transcript
+                        ):
+                            turn_manager.answer.final_transcript = (
+                                turn_manager.answer.partial_transcript.strip()
+                            )
                             turn_manager.answer.is_answer_complete = True
+                            await _emit_state(InterviewState.FINALIZING_ANSWER)
                             await _emit_state(InterviewState.ANALYZING_ANSWER)
                             tid = _cancel_active_turn()
                             active_task = asyncio.create_task(
                                 _stream_ai_question(
                                     tid,
                                     user_answer=turn_manager.answer.final_transcript,
-                                    duration_sec=turn_manager.answer.speech_duration_ms / 1000.0,
+                                    duration_sec=turn_manager.answer.speech_duration_ms
+                                    / 1000.0,
                                 )
                             )
-                    elif turn_manager.state == InterviewState.CANDIDATE_THINKING and previous != turn_manager.state:
+                    elif (
+                        turn_manager.state == InterviewState.CANDIDATE_THINKING
+                        and previous != turn_manager.state
+                    ):
                         await _emit_state(InterviewState.CANDIDATE_THINKING)
     except WebSocketDisconnect:
         pass
     finally:
-        model_manager.unregister_call_session(f"interview:{interview_id}")
+        model_manager.unregister_call_session(call_key)
         _cancel_active_turn()
         if active_task:
             await asyncio.gather(active_task, return_exceptions=True)

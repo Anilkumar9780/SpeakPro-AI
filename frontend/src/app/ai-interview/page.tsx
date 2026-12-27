@@ -15,10 +15,10 @@ import { motion } from "framer-motion";
 
 const tabs = [
   "Overview",
-  "Resume Analyzer",
-  "ATS Checker",
-  "Mock Interview",
-  "Interview History",
+  "My Resumes",
+  "Job Match AI",
+  "AI Interviews",
+  "Performance",
 ];
 const btn =
   "rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50";
@@ -38,10 +38,21 @@ type Attempt = {
   weak: string[];
   strong: string[];
   practice: string[];
+  completed: number;
+  resume?: number;
+  competencies: string[];
   missed: string[];
   rubric: Record<string, number | null>;
 };
-type Version = { id: number; name: string; score: number | null };
+type Version = {
+  role?: string;
+  match_score?: number;
+  confirmed?: boolean;
+  step?: number;
+  id: number;
+  name: string;
+  score: number | null;
+};
 function Score({ label, value }: { label: string; value?: number | null }) {
   return (
     <div className={card}>
@@ -68,9 +79,20 @@ export default function Studio() {
     [id, select] = useState(0),
     [error, fail] = useState(""),
     [upload, setUpload] = useState<number | null>(null);
+  const [welcome, setWelcome] = useState(""),
+    [userFullName, setUserFullName] = useState(""),
+    [loading, setLoading] = useState(true);
+  useEffect(() => {
+    apiFetch<{ full_name: string }>("/api/v1/auth/me")
+      .then((u) => {
+        setUserFullName(u.full_name || "");
+        setWelcome((u.full_name || "").split(" ")[0]);
+      })
+      .catch(() => {});
+  }, []);
   const [filter, group] = useState("");
   const attempts = runs.filter(
-    (r) => !filter || filter === r.type + " / " + r.level,
+    (r) => !filter || filter === r.role + " / " + r.type + " / " + r.level,
   );
   const series = attempts.map((r) => ({
     ...r,
@@ -78,6 +100,29 @@ export default function Studio() {
     communication: r.rubric?.communication_clarity,
   }));
   const concepts = attempts.flatMap((r) => [...r.missed, ...r.weak]);
+  const previous = attempts.at(-2),
+    recent = attempts.at(-1);
+  const followThrough =
+    filter && previous && recent
+      ? Array.from(new Set([...previous.weak, ...previous.missed])).map(
+          (topic) => {
+            const repeated = [...recent.weak, ...recent.missed].some(
+              (s) => s.toLowerCase() === topic.toLowerCase(),
+            );
+            const addressed = recent.strong.some((s) =>
+              s.toLowerCase().includes(topic.toLowerCase()),
+            );
+            return {
+              topic,
+              status: repeated
+                ? "Still flagged"
+                : addressed
+                  ? "Now cited as a strength"
+                  : "No direct reassessment",
+            };
+          },
+        )
+      : [];
   const recurring = Array.from(
     new Set(concepts.filter((c, i) => concepts.indexOf(c) !== i)),
   );
@@ -109,7 +154,25 @@ export default function Studio() {
     }
   }
   useEffect(() => {
-    void refresh();
+    const raw = (new URLSearchParams(location.search).get("tab") || "").toLowerCase();
+    const map: Record<string, number> = {
+      "0": 0,
+      overview: 0,
+      "1": 1,
+      resumes: 1,
+      "my-resumes": 1,
+      ats: 1,
+      "ats-checker": 1,
+      "2": 2,
+      "job-match": 2,
+      "3": 3,
+      interviews: 3,
+      "ai-interviews": 3,
+      "4": 4,
+      performance: 4,
+    };
+    if (raw in map) go(map[raw]);
+    void refresh().finally(() => setLoading(false));
   }, []);
   function send(file?: File) {
     if (!file || upload != null) return;
@@ -139,29 +202,18 @@ export default function Studio() {
   }
   return (
     <main className="mx-auto max-w-7xl p-4 md:p-8 space-y-6 text-slate-800 dark:text-slate-100">
-      <header className="rounded-3xl bg-gradient-to-br from-violet-950 via-purple-900 to-indigo-700 text-white p-7 space-y-4">
-        <p className="text-xs tracking-widest uppercase text-violet-200">
-          SpeakPro AI / Career preparation
-        </p>
-        <h1 className="text-3xl font-bold">AI Interview Studio</h1>
-        <p>Review your resume, prepare for a role and track your progress.</p>
-        <div className="flex flex-wrap gap-2">
-          {[
-            "Upload Resume",
-            "Check ATS Score",
-            "Start AI Interview",
-            "View Previous Reports",
-          ].map((a, i) => (
-            <button
-              className="rounded-xl bg-white/15 hover:bg-white/25 px-3 py-2 text-sm flex gap-2"
-              key={a}
-              onClick={() => go(i + 1)}
-            >
-              {a}
-              <ArrowUpRight size={16} />
-            </button>
-          ))}
+      <header className="flex items-center justify-between gap-4 flex-wrap">
+        <div>
+          <p className="text-violet-600 font-semibold text-sm">SpeakPro AI</p>
+          <h1 className="text-3xl font-bold tracking-tight">
+            Interview Studio
+          </h1>
         </div>
+        {tab === 0 && (
+          <a className={btn} href={current ? `/ai-interview/setup?resumeId=${current.id}` : "/ai-interview/setup"}>
+            + Start New Interview
+          </a>
+        )}
       </header>
       <nav aria-label="Studio" className="flex gap-2 overflow-auto">
         {tabs.map((t, i) => (
@@ -185,18 +237,82 @@ export default function Studio() {
           {error}
         </div>
       )}
-      {tab === 0 && (
+      {loading && (
+        <div
+          role="status"
+          className="animate-pulse bg-violet-100 dark:bg-violet-950 rounded-2xl p-10"
+        >
+          Loading preparation history…
+        </div>
+      )}
+      {!loading && tab === 0 && !current && (
+        <section className={card + " md:p-10"}>
+          <UploadCloud size={34} className="text-violet-600" />
+          <h2 className="text-3xl font-semibold">
+            Prepare for your next opportunity.
+          </h2>
+          <p>
+            Upload your resume to receive personalized feedback and practice
+            interviews based on your experience.
+          </p>
+          <div className="flex flex-wrap gap-4">
+            <button className={btn} onClick={() => go(1)}>
+              Upload Resume
+            </button>
+            <a className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2.5 text-sm font-semibold hover:bg-violet-500/10" href="/ai-interview/setup">
+              Practice Without Resume
+            </a>
+          </div>
+        </section>
+      )}
+      {tab === 0 && current && (
+        <section className={card}>
+          <p>Welcome back{welcome ? ", " + welcome : ""}</p>
+          <h2 className="text-xl font-bold">
+            {current.role || latest?.role || "Choose a target role"}
+          </h2>
+          <p>
+            Active resume · #{id} {current.name}
+          </p>
+          <button
+            className="text-violet-600 font-semibold"
+            onClick={() => {
+              if (current) location.assign(`/ai-interview/setup?resumeId=${current.id}`);
+              else go(1);
+            }}
+          >
+            Start a personalized AI interview with this resume →
+          </button>
+          <div className="flex gap-4 flex-wrap text-sm">
+            {[
+              "Analyze Resume",
+              "Match Job Description",
+              "View Previous Reports",
+            ].map((t, i) => (
+              <button
+                className="underline underline-offset-4"
+                key={t}
+                onClick={() => go([1, 2, 4][i])}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      {tab === 0 && current && (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <Score label="Estimated ATS compatibility" value={current?.score} />
-            <Score label="Latest interview" value={latest?.score} />
+            <Score label="Job description match" value={current.match_score} />
+            {latest && <Score label="Latest interview" value={latest.score} />}
             <Score
               label="Average performance"
               value={
                 scores.length
                   ? Math.round(
-                    scores.reduce((a, b) => a + b, 0) / scores.length,
-                  )
+                      scores.reduce((a, b) => a + b, 0) / scores.length,
+                    )
                   : null
               }
             />
@@ -209,25 +325,27 @@ export default function Studio() {
               </p>
             </div>
           </div>
-          <div className="grid md:grid-cols-3 gap-4">
-            {Object.entries({
-              "Strongest skills": latest?.strong,
-              "Weakest skills": latest?.weak,
-              "Recommended practice": latest?.practice,
-            }).map(([title, items]) => (
-              <section key={title} className={card}>
-                <h2 className="font-bold">{title}</h2>
-                {items?.length
-                  ? items.map((s, i) => <p key={i}>{s}</p>)
-                  : "Complete a scored interview for feedback."}
-              </section>
-            ))}
-          </div>
+          {latest && (
+            <div className="grid md:grid-cols-3 gap-4">
+              {Object.entries({
+                "Strongest skills": latest?.strong,
+                "Weakest skills": latest?.weak,
+                "Recommended practice": latest?.practice,
+              }).map(([title, items]) => (
+                <section key={title} className={card}>
+                  <h2 className="font-bold">{title}</h2>
+                  {items?.length
+                    ? items.map((s, i) => <p key={i}>{s}</p>)
+                    : "Complete a scored interview for feedback."}
+                </section>
+              ))}
+            </div>
+          )}
         </>
       )}
-      {tab > 0 && tab < 4 && (
+      {tab > 0 && tab < 3 && (
         <section className={card}>
-          {tab !== 3 && (
+          {(tab === 1 || (!current && tab === 2)) && (
             <label
               className="block relative rounded-xl border-2 border-dashed border-violet-400 p-7 text-center focus-within:ring"
               onDragOver={(e) => e.preventDefault()}
@@ -273,6 +391,28 @@ export default function Studio() {
               ))}
             </select>
             {id > 0 && (
+              <a
+                className="rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-2 text-xs font-semibold text-violet-400 hover:bg-violet-500/20 shrink-0"
+                href={`/my-resumes/${id}/optimize`}
+              >
+                Optimize &amp; ATS
+              </a>
+            )}
+            {id > 0 && (
+              <a
+                className={btn + " shrink-0"}
+                href={`/ai-interview/setup?resumeId=${id}`}
+              >
+                Use for Interview
+              </a>
+            )}
+            <a
+              className="rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs font-semibold shrink-0 hover:bg-violet-500/10"
+              href="/my-resumes"
+            >
+              All Resumes
+            </a>
+            {id > 0 && (
               <button
                 aria-label="Delete version"
                 onClick={async () => {
@@ -295,9 +435,10 @@ export default function Studio() {
           </div>
         </section>
       )}
-      {tab > 0 && tab < 4 && (
+      {tab > 0 && tab < 3 && (
         <Workspace
           versionsName={current?.name}
+          defaultName={userFullName}
           key={id}
           id={id}
           tab={tab}
@@ -305,7 +446,15 @@ export default function Studio() {
           refresh={refresh}
         />
       )}
-      {(tab === 0 || tab === 4) && (
+      {tab === 3 && (
+        <AIInterviewsLanding
+          runs={runs}
+          latest={latest}
+          scores={scores}
+          retry={retry}
+        />
+      )}
+      {((tab === 0 && runs.length > 0) || tab === 4) && (
         <section className={card}>
           <h2 className="font-semibold">
             {tab === 0 ? "Recent interviews" : "Interview History"}
@@ -329,7 +478,11 @@ export default function Studio() {
                 >
                   <option value="">All types and levels</option>
                   {Array.from(
-                    new Set(runs.map((r) => r.type + " / " + r.level)),
+                    new Set(
+                      runs.map(
+                        (r) => r.role + " / " + r.type + " / " + r.level,
+                      ),
+                    ),
                   ).map((k) => (
                     <option key={k}>{k}</option>
                   ))}
@@ -339,6 +492,16 @@ export default function Studio() {
                 Recurring mistakes and missed concepts ·{" "}
                 {recurring.join(", ") || "No recurring evidence yet"}
               </p>
+              {followThrough.length > 0 && (
+                <details>
+                  <summary>Previous feedback check</summary>
+                  {followThrough.map((f) => (
+                    <p key={f.topic}>
+                      {f.topic} · {f.status}
+                    </p>
+                  ))}
+                </details>
+              )}
               <button className={btn} onClick={() => go(3)}>
                 Generate a new interview
               </button>
@@ -370,7 +533,11 @@ export default function Studio() {
                   {r.role} · {r.type} · {r.level} · {r.date.slice(0, 10)} ·{" "}
                   {r.score ?? "Unavailable"} View
                 </a>
-                <div className="flex gap-4 text-sm">
+                <p className="text-sm mb-3">
+                  {r.completed} core answers · {r.seconds}s ·{" "}
+                  {r.resume ? "Resume #" + r.resume : "No linked resume"}
+                </p>
+                <div className="flex flex-wrap gap-4 text-sm">
                   <button onClick={() => retry(r.id)}>
                     Retry same interview
                   </button>
@@ -411,11 +578,44 @@ const blank: Job = {
 };
 type Check = { label: string; points: number; weight: number };
 type Report = {
+  issues?: {
+    section: string;
+    problem: string;
+    original: string;
+    explanation: string;
+    fix: string;
+    severity: string;
+  }[];
+  details?: {
+    requirement: string;
+    category: string;
+    status: string;
+    evidence: string;
+  }[];
+  target?: {
+    title: string;
+    seniority: string;
+    communication: string[];
+    certifications: string[];
+  };
   score: number | null;
   breakdown: Check[];
   [key: string]: unknown;
 };
 type Analysis = {
+  quality?: {
+    section: string;
+    observation: string;
+    original: string;
+    question: string;
+  }[];
+  claims?: {
+    field: string;
+    value: string;
+    source: string;
+    evidence: string;
+    verification_status: string;
+  }[];
   step: number;
   ai_available: boolean;
   text: string;
@@ -481,14 +681,189 @@ function Details({ data, keys }: { data: Report; keys: string[] }) {
     </div>
   );
 }
+function AIInterviewsLanding({
+  runs,
+  latest,
+  scores,
+  retry,
+}: {
+  runs: Attempt[];
+  latest?: Attempt;
+  scores: number[];
+  retry: (id: number, weak?: boolean) => Promise<void>;
+}) {
+  const [incomplete, setIncomplete] = useState<
+    {
+      id: number;
+      target_role: string;
+      interview_type: string;
+      difficulty: string;
+      duration_minutes: number;
+      status: string;
+    }[]
+  >([]);
+
+  useEffect(() => {
+    apiFetch<{
+      interviews: {
+        id: number;
+        target_role: string;
+        interview_type: string;
+        difficulty: string;
+        duration_minutes: number;
+        status: string;
+      }[];
+    }>("/api/v1/interviews/history")
+      .then((d) => {
+        setIncomplete(
+          (d.interviews || []).filter((i) => i.status !== "completed"),
+        );
+      })
+      .catch(() => {});
+  }, []);
+
+  const avg = scores.length
+    ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+    : null;
+
+  return (
+    <div className="space-y-6">
+      <section className={card + " md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4"}>
+        <div className="space-y-1.5">
+          <h2 className="text-2xl font-bold tracking-tight">AI Interviews</h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Practice realistic interviews tailored to your experience, resume and target job.
+          </p>
+        </div>
+        <a href="/ai-interview/setup" className={btn + " shrink-0 text-center"}>
+          + Start New Interview
+        </a>
+      </section>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className={card}>
+          <div className="text-xs text-slate-500 dark:text-slate-400">Completed Interviews</div>
+          <div className="text-3xl font-bold">{runs.length}</div>
+        </div>
+        <div className={card}>
+          <div className="text-xs text-slate-500 dark:text-slate-400">Average Practice Score</div>
+          <div className="text-3xl font-bold">{avg == null ? "—" : `${avg}/100`}</div>
+        </div>
+        <div className={card}>
+          <div className="text-xs text-slate-500 dark:text-slate-400">Incomplete Sessions</div>
+          <div className="text-3xl font-bold">{incomplete.length}</div>
+        </div>
+      </div>
+
+      {incomplete.length > 0 && (
+        <section className={card}>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-semibold">Resume Incomplete Interviews</h3>
+            <a href="/ai-interview/history" className="text-xs text-violet-500 hover:underline">
+              Manage all
+            </a>
+          </div>
+          <div className="space-y-2.5">
+            {incomplete.slice(0, 5).map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-700 p-3.5"
+              >
+                <div>
+                  <div className="font-medium text-sm">{item.target_role}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    {item.interview_type} • {item.difficulty} • {item.duration_minutes} min • {item.status.replace("_", " ")}
+                  </div>
+                </div>
+                <a
+                  href={`/ai-interview/device-check?id=${item.id}`}
+                  className={btn + " !py-1.5 !px-3 !text-xs"}
+                >
+                  Resume
+                </a>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {latest && (latest.practice?.length > 0 || latest.weak?.length > 0) && (
+        <section className={card}>
+          <h3 className="font-semibold">Recommended Practice</h3>
+          <div className="grid md:grid-cols-2 gap-3 text-sm">
+            {(latest.practice?.length ? latest.practice : latest.weak)
+              .slice(0, 4)
+              .map((item, i) => (
+                <div
+                  key={i}
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 p-3"
+                >
+                  {item}
+                </div>
+              ))}
+          </div>
+        </section>
+      )}
+
+      <section className={card}>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-semibold">Recent Completed Interviews</h3>
+          <a href="/ai-interview/history" className="text-xs text-violet-500 hover:underline">
+            View full history
+          </a>
+        </div>
+        {!runs.length ? (
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            You have not completed an AI interview yet. Click &ldquo;+ Start New Interview&rdquo; to begin.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {runs
+              .slice(-6)
+              .reverse()
+              .map((r) => (
+                <div
+                  key={r.id}
+                  className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 dark:border-slate-700 pt-3"
+                >
+                  <div>
+                    <a
+                      href={`/ai-interview/result/${r.id}`}
+                      className="font-semibold text-sm hover:text-violet-500"
+                    >
+                      {r.role} • {r.type}
+                    </a>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      {r.level} • {r.date.slice(0, 10)} • Score: {r.score ?? "N/A"}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 text-xs">
+                    <button onClick={() => retry(r.id)} className="underline">
+                      Retry
+                    </button>
+                    <a href={`/ai-interview/result/${r.id}`} className="text-violet-500 font-semibold">
+                      View Report
+                    </a>
+                  </div>
+                </div>
+              ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
 function Workspace({
   id,
   tab,
   go,
   refresh,
   versionsName,
+  defaultName,
 }: {
   versionsName?: string;
+  defaultName?: string;
   id: number;
   tab: number;
   go: (n: number) => void;
@@ -501,15 +876,16 @@ function Workspace({
     [controller, busy] = useState<AbortController>(),
     [error, fail] = useState(""),
     [edits, change] = useState<string[]>([]),
+    [strict, setStrict] = useState(false),
     [kind, type] = useState("Technical"),
     [level, difficulty] = useState("Intermediate"),
     [minutes, duration] = useState(30),
-    [name, candidate] = useState("");
+    [name, candidate] = useState(defaultName || "");
   const draft = edits.at(-1) ?? doc?.text ?? "";
   function apply(d: Analysis) {
     set(d);
     target({ ...blank, ...d.job });
-    candidate(String(d.profile?.full_name || ""));
+    candidate(String(d.profile?.full_name || defaultName || ""));
   }
   useEffect(() => {
     if (!id) return;
@@ -583,7 +959,10 @@ function Workspace({
     const r = await backendFetch(API_BASE + url + "/export?format=" + fmt, {
       method: "POST",
     });
-    if (!r.ok) throw Error("Export failed");
+    if (!r.ok)
+      throw Error(
+        "Export could not preserve the text. Try DOCX or review special characters.",
+      );
     const a = document.createElement("a");
     a.href = URL.createObjectURL(await r.blob());
     a.download =
@@ -600,6 +979,7 @@ function Workspace({
         method: "POST",
         body: JSON.stringify({
           resume_id: id || null,
+          focus_mode: strict ? "strict" : "practice",
           job,
           interview_type: kind + " Interview",
           difficulty: level,
@@ -645,7 +1025,7 @@ function Workspace({
           Resume analysis
         </button>
       )}
-      {tab === 2 && doc?.ats && (
+      {tab === 1 && doc?.ats && (
         <section className={card}>
           <h2 className="font-bold">
             Parsing confidence · {String(doc.ats.confidence)}
@@ -654,6 +1034,18 @@ function Workspace({
             data={doc.ats}
             keys={["passed", "warnings", "critical", "recommendations"]}
           />
+          <p>Compatibility estimates cannot guarantee selection.</p>
+          {doc.ats.issues?.map((item, i) => (
+            <details key={i}>
+              <summary>
+                {item.severity} · {item.section} · {item.problem}
+              </summary>
+              <blockquote>{item.original}</blockquote>
+              <p>
+                {item.explanation} {item.fix}
+              </p>
+            </details>
+          ))}
           <details>
             <summary>
               Local AI commentary · verify against the checks above
@@ -673,6 +1065,20 @@ function Workspace({
       {tab === 1 && doc?.profile && (
         <section className={card}>
           <h2 className="font-bold">Review extracted information</h2>
+          <details>
+            <summary>Sources and verification status</summary>
+            {doc.claims?.map((c, i) => (
+              <div key={i} className="py-2 border-b break-words">
+                <strong>
+                  {c.field.replaceAll("_", " ")} · {c.value || "Missing"}
+                </strong>
+                <p>
+                  {c.verification_status.replaceAll("_", " ")} · {c.source}
+                </p>
+                <blockquote>{c.evidence}</blockquote>
+              </div>
+            ))}
+          </details>
           <p>
             Correct any errors before confirming. Use one line per list item.
             Blank fields mean no evidence was found.
@@ -734,7 +1140,7 @@ function Workspace({
           </details>
         </section>
       )}
-      {(tab === 3 || id > 0) && (
+      {(tab === 3 || (tab === 2 && id > 0)) && (
         <section className={card}>
           <h2 className="font-bold">Target role</h2>
           <div className="grid md:grid-cols-2 gap-3">
@@ -761,7 +1167,12 @@ function Workspace({
               </label>
             ))}
           </div>
-          {id > 0 && (
+          {id > 0 && !doc?.confirmed && (
+            <button className={btn} onClick={() => go(1)}>
+              Confirm your resume before comparing
+            </button>
+          )}
+          {id > 0 && doc?.confirmed && (
             <button
               className={btn}
               disabled={!!controller}
@@ -793,6 +1204,25 @@ function Workspace({
               </p>
             </>
           )}
+          {doc?.match && (
+            <div className="space-y-3">
+              <h3 className="font-semibold">
+                Requirement evidence · {doc.match.target?.title}{" "}
+                {doc.match.target?.seniority}
+              </h3>
+              {doc.match.details?.map((r, i) => (
+                <details key={i}>
+                  <summary>
+                    {r.category} · {r.requirement} · {r.status}
+                  </summary>
+                  <p>
+                    {r.evidence ||
+                      "Confirm relevant experience if you have it, or practice this requirement."}
+                  </p>
+                </details>
+              ))}
+            </div>
+          )}
           {doc?.plan && (
             <details>
               <summary>Interview preview</summary>
@@ -802,15 +1232,23 @@ function Workspace({
             </details>
           )}
           {tab !== 3 && (
-            <button className={btn} onClick={() => go(3)}>
+            <a className={btn} href={id ? `/ai-interview/setup?resumeId=${id}` : "/ai-interview/setup"}>
               Start AI Interview
-            </button>
+            </a>
           )}
         </section>
       )}
       {tab === 3 && (
         <section className={card}>
           <h2 className="font-bold">Set up practice</h2>
+          <label className="block">
+            <input
+              type="checkbox"
+              checked={strict}
+              onChange={(e) => setStrict(e.target.checked)}
+            />{" "}
+            Strict interview · camera and screen sharing required
+          </label>
           <label>
             Your name
             <input
@@ -829,6 +1267,7 @@ function Workspace({
               {[
                 "HR",
                 "Technical",
+                "Managerial",
                 "Behavioral",
                 "Full Stack",
                 "Frontend",
@@ -849,11 +1288,16 @@ function Workspace({
               value={level}
               onChange={(e) => difficulty(e.target.value)}
             >
-              {["Beginner", "Junior", "Intermediate", "Senior", "Lead"].map(
-                (s) => (
-                  <option key={s}>{s}</option>
-                ),
-              )}
+              {[
+                "Beginner",
+                "Junior",
+                "Mid-level",
+                "Intermediate",
+                "Senior",
+                "Lead",
+              ].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
             </select>
             <select
               aria-label="Duration"
@@ -868,25 +1312,34 @@ function Workspace({
               ))}
             </select>
           </div>
-          {id > 0 && !doc?.confirmed ? (
-            <button className={btn} onClick={() => go(1)}>
-              Review and confirm resume first
-            </button>
-          ) : (
-            <button
-              className={btn}
-              disabled={!name.trim() || !job.role.trim()}
-              onClick={() => act(start)}
-            >
-              Continue to device check
-            </button>
-          )}{" "}
+          <button
+            className={btn}
+            disabled={!name.trim() || !job.role.trim()}
+            onClick={() => act(start)}
+          >
+            Continue to device check
+          </button>{" "}
           <a href="/ai-interview/setup">Advanced setup</a>
         </section>
       )}
       {tab === 1 && doc?.text && (
         <section className={card}>
-          <h2 className="font-bold">Resume improvements</h2>
+          <h2 className="font-bold">Resume content quality</h2>
+          <p>
+            Review writing and supporting examples separately from file
+            compatibility.
+          </p>
+          {doc.quality?.map((q) => (
+            <details key={q.section}>
+              <summary className="capitalize">
+                {q.section.replaceAll("_", " ")} · {q.observation}
+              </summary>
+              <blockquote className="my-2 whitespace-pre-wrap">
+                {q.original}
+              </blockquote>
+              <p>{q.question}</p>
+            </details>
+          ))}
           <p>Local AI commentary · {doc.explanation}</p>
           {doc.feedback?.map((s, i) => <p key={i}>{s}</p>)}
           <p>
@@ -932,7 +1385,7 @@ function Workspace({
                   })
                 }
               >
-                Reject suggestion
+                Ignore suggestion
               </button>
             </article>
           ))}

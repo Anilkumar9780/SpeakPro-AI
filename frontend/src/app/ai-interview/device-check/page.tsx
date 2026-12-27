@@ -2,7 +2,13 @@
 
 import { backendFetch } from "@/lib/api";
 
-import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -39,11 +45,33 @@ function DeviceCheckContent() {
   const [screenOk, setScreenOk] = useState(false);
   const [screenSurface, setScreenSurface] = useState<string>("not shared");
   const [screenConsent, setScreenConsent] = useState(false);
-  const [aiReady, setAiReady] = useState<{ backend: boolean; ollama: boolean }>({
-    backend: false,
-    ollama: false,
-  });
+  const [aiReady, setAiReady] = useState<{ backend: boolean; ollama: boolean }>(
+    {
+      backend: false,
+      ollama: false,
+    },
+  );
   const [speakerStatus, setSpeakerStatus] = useState<string | null>(null);
+  const [prepared, ready] = useState(false);
+  const [prepFailed, showRetry] = useState(false);
+  const preparing = useRef(false);
+  async function prepare() {
+    if (!interviewId || preparing.current) return;
+    preparing.current = true;
+    showRetry(false);
+    try {
+      const res = await backendFetch(
+        API_BASE + "/api/v1/interviews/" + interviewId + "/prepare",
+        { method: "POST", signal: AbortSignal.timeout(90000) },
+      );
+      if (!res.ok || !(await res.json()).ready) throw Error();
+      ready(true);
+    } catch {
+      showRetry(true);
+    } finally {
+      preparing.current = false;
+    }
+  }
   const [error, setError] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -61,8 +89,6 @@ function DeviceCheckContent() {
       })
       .catch(() => {});
 
-    void backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/warmup`, { method: "POST" })
-      .catch(console.error);
     backendFetch(`${API_BASE}/api/v1/health`)
       .then((r) => (r.ok ? r.json() : null))
       .then((h) => {
@@ -76,7 +102,7 @@ function DeviceCheckContent() {
       .catch(() => {});
 
     // Pre-generate personalized opening question audio & warm up models during device check
-    backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/prepare`, { method: "POST" }).catch(() => {});
+    void prepare();
   }, [interviewId]);
 
   const stopLocalPreview = useCallback(() => {
@@ -95,9 +121,13 @@ function DeviceCheckContent() {
     setMicOk(false);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: selectedCam !== "default" ? { deviceId: { exact: selectedCam } } : true,
+        video:
+          selectedCam !== "default"
+            ? { deviceId: { exact: selectedCam } }
+            : true,
         audio: {
-          deviceId: selectedMic !== "default" ? { exact: selectedMic } : undefined,
+          deviceId:
+            selectedMic !== "default" ? { exact: selectedMic } : undefined,
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
@@ -107,8 +137,12 @@ function DeviceCheckContent() {
 
       const vTrack = stream.getVideoTracks()[0];
       const aTrack = stream.getAudioTracks()[0];
-      setCamOk(Boolean(vTrack && vTrack.enabled && vTrack.readyState === "live"));
-      setMicOk(Boolean(aTrack && aTrack.enabled && aTrack.readyState === "live"));
+      setCamOk(
+        Boolean(vTrack && vTrack.enabled && vTrack.readyState === "live"),
+      );
+      setMicOk(
+        Boolean(aTrack && aTrack.enabled && aTrack.readyState === "live"),
+      );
 
       if (videoRef.current && vTrack) {
         videoRef.current.srcObject = new MediaStream([vTrack]);
@@ -135,20 +169,30 @@ function DeviceCheckContent() {
       tick();
 
       const devs = await navigator.mediaDevices.enumerateDevices();
-      setCameras(devs.filter((d) => d.kind === "audioinput" ? false : d.kind === "videoinput"));
+      setCameras(
+        devs.filter((d) =>
+          d.kind === "audioinput" ? false : d.kind === "videoinput",
+        ),
+      );
       setMics(devs.filter((d) => d.kind === "audioinput"));
       setSpeakers(devs.filter((d) => d.kind === "audiooutput"));
     } catch (err) {
       // Fallback: try audio-only if camera is unavailable in Practice Mode
       try {
-        const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const audioOnly = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+        });
         mediaStreamRef.current = audioOnly;
         const aTrack = audioOnly.getAudioTracks()[0];
         setMicOk(Boolean(aTrack && aTrack.readyState === "live"));
         setCamOk(false);
         setError("Camera unavailable or denied. Microphone verified.");
       } catch {
-        setError(err instanceof Error ? err.message : "Camera/Microphone permission denied.");
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Camera/Microphone permission denied.",
+        );
       }
     }
   }, [selectedCam, selectedMic, stopLocalPreview]);
@@ -170,7 +214,9 @@ function DeviceCheckContent() {
         audio: false,
       });
       const vTrack = displayStream.getVideoTracks()[0];
-      const settings = (vTrack?.getSettings?.() || {}) as MediaTrackSettings & { displaySurface?: string };
+      const settings = (vTrack?.getSettings?.() || {}) as MediaTrackSettings & {
+        displaySurface?: string;
+      };
       setScreenSurface(settings.displaySurface || "shared");
       setScreenOk(Boolean(vTrack && vTrack.readyState === "live"));
       interviewMediaBridge.screenStream = displayStream;
@@ -184,7 +230,9 @@ function DeviceCheckContent() {
         interviewMediaBridge.screenStream = null;
       };
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Screen sharing was cancelled.");
+      setError(
+        err instanceof Error ? err.message : "Screen sharing was cancelled.",
+      );
     }
   };
 
@@ -194,13 +242,20 @@ function DeviceCheckContent() {
       const res = await backendFetch(`${API_BASE}/api/tts/speak`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: "Audio check complete. Good luck with your interview.", speed: 1.0 }),
+        body: JSON.stringify({
+          text: "Audio check complete. Good luck with your interview.",
+          speed: 1.0,
+        }),
       });
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       if (selectedSpeaker !== "default" && "setSinkId" in audio) {
-        (audio as HTMLAudioElement & { setSinkId: (id: string) => Promise<void> })
+        (
+          audio as HTMLAudioElement & {
+            setSinkId: (id: string) => Promise<void>;
+          }
+        )
           .setSinkId(selectedSpeaker)
           .catch(() => {});
       }
@@ -215,10 +270,12 @@ function DeviceCheckContent() {
   };
 
   const isStrict = interview?.focus_mode === "strict";
-  const canStart = isStrict ? camOk && micOk && screenOk && aiReady.backend : micOk && aiReady.backend;
+  const canStart =
+    prepared && micOk && aiReady.backend && (!isStrict || (camOk && screenOk));
 
   const handleStartInterview = async () => {
-    if (!interviewId || !canStart || interviewMediaBridge.playbackContext) return;
+    if (!interviewId || !canStart || interviewMediaBridge.playbackContext)
+      return;
     const playback = new AudioContext();
     interviewMediaBridge.playbackContext = playback;
     void playback.resume().catch(console.error);
@@ -235,8 +292,12 @@ function DeviceCheckContent() {
       }
     }
     try {
-      const response = await backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/start`, { method: "POST" });
-      if (!response.ok) throw new Error(`Interview start failed (HTTP ${response.status})`);
+      const response = await backendFetch(
+        `${API_BASE}/api/v1/interviews/${interviewId}/start`,
+        { method: "POST" },
+      );
+      if (!response.ok)
+        throw new Error(`Interview start failed (HTTP ${response.status})`);
     } catch (err) {
       interviewMediaBridge.playbackContext = null;
       void playback.close();
@@ -261,9 +322,14 @@ function DeviceCheckContent() {
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Back to Setup
           </Link>
-          <h1 className="text-2xl font-bold tracking-tight">Device &amp; Screen Check</h1>
+          <h1 className="text-2xl font-bold tracking-tight">
+            Device &amp; Screen Check
+          </h1>
           <p className="text-xs text-muted-foreground">
-            Steps 4–6 of 6 • {interview ? `${interview.target_role} (${interview.focus_mode.toUpperCase()} Mode)` : "Verifying hardware"}
+            Steps 4–6 of 6 •{" "}
+            {interview
+              ? `${interview.target_role} (${interview.focus_mode.toUpperCase()} Mode)`
+              : "Verifying hardware"}
           </p>
         </div>
 
@@ -287,19 +353,31 @@ function DeviceCheckContent() {
         <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold flex items-center gap-2">
-              <Camera className="h-4 w-4 text-indigo-400" /> Camera &amp; Microphone
+              <Camera className="h-4 w-4 text-indigo-400" /> Camera &amp;
+              Microphone
             </h2>
             <span className="text-xs flex items-center gap-1">
               {camOk ? (
-                <span className="text-emerald-400 inline-flex items-center gap-1"><CheckCircle2 className="h-3.5 w-3.5" /> Cam Ready</span>
+                <span className="text-emerald-400 inline-flex items-center gap-1">
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Cam Ready
+                </span>
               ) : (
-                <span className="text-amber-400 inline-flex items-center gap-1"><XCircle className="h-3.5 w-3.5" /> {isStrict ? "Cam Required" : "Cam Optional"}</span>
+                <span className="text-amber-400 inline-flex items-center gap-1">
+                  <XCircle className="h-3.5 w-3.5" />{" "}
+                  {isStrict ? "Cam Required" : "Cam Optional"}
+                </span>
               )}
             </span>
           </div>
 
           <div className="aspect-video rounded-xl bg-black/80 overflow-hidden border border-border flex items-center justify-center">
-            <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className="w-full h-full object-cover"
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -312,7 +390,9 @@ function DeviceCheckContent() {
               >
                 <option value="default">Default Camera</option>
                 {cameras.map((c) => (
-                  <option key={c.deviceId} value={c.deviceId}>{c.label || "Camera"}</option>
+                  <option key={c.deviceId} value={c.deviceId}>
+                    {c.label || "Camera"}
+                  </option>
                 ))}
               </select>
             </div>
@@ -325,7 +405,9 @@ function DeviceCheckContent() {
               >
                 <option value="default">Default Microphone</option>
                 {mics.map((m) => (
-                  <option key={m.deviceId} value={m.deviceId}>{m.label || "Microphone"}</option>
+                  <option key={m.deviceId} value={m.deviceId}>
+                    {m.label || "Microphone"}
+                  </option>
                 ))}
               </select>
             </div>
@@ -356,7 +438,9 @@ function DeviceCheckContent() {
             >
               <option value="default">Default Speaker</option>
               {speakers.map((s) => (
-                <option key={s.deviceId} value={s.deviceId}>{s.label || "Speaker"}</option>
+                <option key={s.deviceId} value={s.deviceId}>
+                  {s.label || "Speaker"}
+                </option>
               ))}
             </select>
             <button
@@ -367,7 +451,9 @@ function DeviceCheckContent() {
               <Volume2 className="h-3.5 w-3.5" /> Test Speaker
             </button>
           </div>
-          {speakerStatus && <p className="text-[11px] text-indigo-400">{speakerStatus}</p>}
+          {speakerStatus && (
+            <p className="text-[11px] text-indigo-400">{speakerStatus}</p>
+          )}
         </div>
 
         {/* Screen Sharing & Readiness */}
@@ -375,20 +461,30 @@ function DeviceCheckContent() {
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold flex items-center gap-2">
-                <Monitor className="h-4 w-4 text-violet-400" /> Screen Sharing &amp; Readiness
+                <Monitor className="h-4 w-4 text-violet-400" /> Screen Sharing
+                &amp; Readiness
               </h2>
-              <span className={`text-xs ${screenOk ? "text-emerald-400" : "text-muted-foreground"}`}>
-                {screenOk ? `Active (${screenSurface})` : isStrict ? "Required" : "Optional"}
+              <span
+                className={`text-xs ${screenOk ? "text-emerald-400" : "text-muted-foreground"}`}
+              >
+                {screenOk
+                  ? `Active (${screenSurface})`
+                  : isStrict
+                    ? "Required"
+                    : "Optional"}
               </span>
             </div>
 
             <div className="rounded-xl bg-muted/40 border border-border p-3.5 text-xs space-y-1.5">
               <div className="font-semibold flex items-center gap-1.5">
-                <ShieldAlert className="h-3.5 w-3.5 text-indigo-400" /> Screen Sharing Privacy Notice
+                <ShieldAlert className="h-3.5 w-3.5 text-indigo-400" /> Screen
+                Sharing Privacy Notice
               </div>
               <p className="text-muted-foreground text-[11px]">
-                Screen sharing runs locally in your browser to simulate a proctored technical interview.
-                No screen video is recorded or uploaded. {isStrict ? "Please select Entire Screen for Strict Mode." : ""}
+                Screen sharing runs locally in your browser to simulate a
+                proctored technical interview. No screen video is recorded or
+                uploaded.{" "}
+                {isStrict ? "Please select Entire Screen for Strict Mode." : ""}
               </p>
               <label className="flex items-center gap-2 pt-1 text-[11px]">
                 <input
@@ -396,13 +492,20 @@ function DeviceCheckContent() {
                   checked={screenConsent}
                   onChange={(e) => setScreenConsent(e.target.checked)}
                 />
-                I understand and consent to local screen sharing for this interview
+                I understand and consent to local screen sharing for this
+                interview
               </label>
             </div>
 
             <div className="aspect-video rounded-xl bg-black/70 border border-border overflow-hidden flex items-center justify-center">
               {screenOk ? (
-                <video ref={screenVideoRef} autoPlay playsInline muted className="w-full h-full object-contain" />
+                <video
+                  ref={screenVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="w-full h-full object-contain"
+                />
               ) : (
                 <button
                   type="button"
@@ -417,26 +520,47 @@ function DeviceCheckContent() {
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="p-2.5 rounded-lg border border-border flex items-center justify-between">
                 <span>Backend API</span>
-                <span className={aiReady.backend ? "text-emerald-400 font-medium" : "text-rose-400"}>
+                <span
+                  className={
+                    aiReady.backend
+                      ? "text-emerald-400 font-medium"
+                      : "text-rose-400"
+                  }
+                >
                   {aiReady.backend ? "Ready" : "Offline"}
                 </span>
               </div>
               <div className="p-2.5 rounded-lg border border-border flex items-center justify-between">
                 <span>Ollama LLM</span>
-                <span className={aiReady.ollama ? "text-emerald-400 font-medium" : "text-amber-400"}>
+                <span
+                  className={
+                    aiReady.ollama
+                      ? "text-emerald-400 font-medium"
+                      : "text-amber-400"
+                  }
+                >
                   {aiReady.ollama ? "Ready" : "Offline"}
                 </span>
               </div>
             </div>
           </div>
 
+          <p role="status">
+            {prepared
+              ? "Interviewer ready"
+              : prepFailed
+                ? "Opening audio unavailable. Check your local speech models."
+                : "Preparing your first question and voice…"}
+          </p>
+          {prepFailed && <button onClick={prepare}>Retry preparation</button>}
           <button
             type="button"
             disabled={!canStart}
             onClick={handleStartInterview}
             className="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 disabled:opacity-40 text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-lg"
           >
-            <Maximize className="h-4 w-4" /> Enter Fullscreen &amp; Start Interview
+            <Maximize className="h-4 w-4" /> Enter Fullscreen &amp; Start
+            Interview
           </button>
         </div>
       </div>
@@ -446,7 +570,13 @@ function DeviceCheckContent() {
 
 export default function DeviceCheckPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-sm text-muted-foreground">Loading device check...</div>}>
+    <Suspense
+      fallback={
+        <div className="p-8 text-sm text-muted-foreground">
+          Loading device check...
+        </div>
+      }
+    >
       <DeviceCheckContent />
     </Suspense>
   );

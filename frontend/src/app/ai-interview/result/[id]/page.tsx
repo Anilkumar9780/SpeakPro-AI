@@ -1,202 +1,269 @@
 "use client";
-
-import { backendFetch } from "@/lib/api";
-
-import React, { useEffect, useState } from "react";
-import Link from "next/link";
+import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
+import { API_BASE, apiFetch } from "@/lib/api";
 import {
-  ArrowLeft,
-  CheckCircle2,
-  Download,
-  History,
-  Plus,
-  RotateCcw,
-  Sparkles,
-} from "lucide-react";
-import { API_BASE } from "@/lib/api";
-
-export default function AIInterviewResultPage() {
-  const params = useParams<{ id: string }>();
-  const [payload, setPayload] = useState<{ interview: any; report: any } | null>(null);
-  const [loading, setLoading] = useState(true);
-
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+} from "recharts";
+import { ArrowLeft, Download } from "lucide-react";
+type Question = {
+  id: number;
+  section: string;
+  question: string;
+  answer: string;
+  criterion?: string;
+  feedback: string;
+  evidence?: string;
+  technical_explanation?: string;
+  missing_concepts: string[];
+  inaccuracies?: string[];
+  suggested_answer: string;
+  study?: string[];
+  score_estimate: number | null;
+};
+type ResponseData = {
+  interview: {
+    target_role: string;
+    interview_type: string;
+    difficulty: string;
+    progress: {
+      elapsed_seconds: number;
+      core_questions_asked: number;
+      total_core_questions: number;
+    };
+  };
+  report: {
+    overall_score: number | null;
+    rubric: Record<string, number | null>;
+    note: string;
+    strengths: string[];
+    weak_areas: string[];
+    recommended_improvements: string[];
+    questions: Question[];
+    improvement_plan?: { day: number; topic: string; activity: string }[];
+  };
+};
+const tabs = [
+  "Overview",
+  "Question Breakdown",
+  "Technical Feedback",
+  "Communication Feedback",
+  "Improvement Plan",
+];
+const box =
+  "rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 space-y-4";
+export default function InterviewResult() {
+  const { id } = useParams<{ id: string }>(),
+    base = "/api/v1/interviews/" + id;
+  const [data, set] = useState<ResponseData>(),
+    [tab, go] = useState(0),
+    [error, fail] = useState("");
   useEffect(() => {
-    backendFetch(`${API_BASE}/api/v1/interviews/${params.id}/report`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d) setPayload(d);
-      })
-      .finally(() => setLoading(false));
-  }, [params.id]);
-
-  if (loading) {
-    return <div className="py-16 text-center text-sm text-muted-foreground">Generating your practice interview report...</div>;
+    apiFetch<ResponseData>(base + "/report")
+      .then(set)
+      .catch((e) => fail(String(e)));
+  }, [base]);
+  async function retry(question?: number, similar = false) {
+    try {
+      const next = await apiFetch<{ id: number }>(
+        base +
+          "/retry" +
+          (question ? "?question=" + question + "&similar=" + similar : ""),
+        { method: "POST" },
+      );
+      location.assign("/ai-interview/device-check?id=" + next.id);
+    } catch (e) {
+      fail(String(e));
+    }
   }
-
-  if (!payload) {
-    return <div className="py-16 text-center text-sm text-rose-400">Interview report not found.</div>;
-  }
-
-  const { interview, report } = payload;
-  const rubric = report.rubric || {};
-
+  if (!data)
+    return (
+      <p className={box + " animate-pulse"} role="status">
+        {error || "Preparing your practice assessment…"}
+      </p>
+    );
+  const { interview: i, report: r } = data;
+  const measures = Object.entries(r.rubric || {})
+    .filter(
+      ([key]) =>
+        tab === 0 ||
+        (tab === 2
+          ? [
+              "technical_knowledge",
+              "problem_solving",
+              "role_specific_knowledge",
+            ].includes(key)
+          : [
+              "communication_clarity",
+              "vocabulary",
+              "english_grammar",
+              "answer_structure",
+              "explanation_quality",
+            ].includes(key)),
+    )
+    .map(([key, value]) => ({ label: key.replaceAll("_", " "), value }));
+  const assessed = measures.filter((m) => m.value != null);
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <Link href="/ai-interview" className="text-xs text-indigo-400 hover:underline inline-flex items-center gap-1 mb-1">
-            <ArrowLeft className="h-3.5 w-3.5" /> Back to AI Interview
-          </Link>
-          <h1 className="text-2xl font-bold tracking-tight">Interview Feedback Report</h1>
-          <p className="text-xs text-muted-foreground">
-            {interview.target_role} • {interview.interview_type} • {interview.difficulty}
-          </p>
+    <main className="max-w-5xl mx-auto p-5 space-y-6">
+      <a className="inline-flex gap-2 text-violet-600" href="/ai-interview">
+        <ArrowLeft size={18} />
+        Interview Studio
+      </a>
+      <section className={box}>
+        <div className="flex justify-between gap-4 flex-wrap">
+          <div>
+            <p className="text-sm font-semibold text-violet-600">
+              SpeakPro AI · Practice assessment
+            </p>
+            <h1 className="text-3xl font-bold">{i.target_role}</h1>
+            <p>
+              {i.interview_type} · {i.difficulty} ·{" "}
+              {Math.floor(i.progress.elapsed_seconds / 60)}m{" "}
+              {i.progress.elapsed_seconds % 60}s
+            </p>
+            <p>
+              {i.progress.core_questions_asked} of{" "}
+              {i.progress.total_core_questions} core questions completed
+            </p>
+          </div>
+          <strong className="text-3xl text-violet-600">
+            {r.overall_score == null
+              ? "Not assessed"
+              : r.overall_score + "/100"}
+          </strong>
         </div>
-
-        <div className="flex flex-wrap gap-2">
+        <p>{r.note}</p>
+        <div className="flex flex-wrap items-center gap-4 text-sm">
           <button
-            type="button"
-            onClick={() => location.assign(API_BASE+"/api/v1/interviews/"+interview.id+"/report.pdf")}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border text-xs font-medium hover:bg-muted"
+            className="bg-violet-600 rounded-xl px-4 py-3 text-white"
+            onClick={() => retry()}
           >
-            <Download className="h-3.5 w-3.5" /> Download PDF Report
+            Retry interview
           </button>
-          <Link
-            href={`/ai-interview/setup?type=${encodeURIComponent(interview.interview_type)}`}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border text-xs font-medium hover:bg-muted"
+          <a
+            className="inline-flex gap-2"
+            href={API_BASE + base + "/report.pdf"}
           >
-            <RotateCcw className="h-3.5 w-3.5" /> Retry Interview
-          </Link>
-          <Link
-            href="/ai-interview/setup"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold"
+            <Download size={16} />
+            Download PDF report
+          </a>
+          <a href="/ai-interview?tab=3">Start another interview</a>
+          <a href="/ai-interview?tab=4">Compare previous attempts</a>
+        </div>
+      </section>
+      {error && <p role="alert">{error}</p>}
+      <nav className="flex overflow-auto gap-2">
+        {tabs.map((t, n) => (
+          <button
+            className="shrink-0 rounded-lg p-3 aria-pressed:bg-violet-100 aria-pressed:text-violet-800"
+            aria-pressed={n === tab}
+            key={t}
+            onClick={() => go(n)}
           >
-            <Plus className="h-3.5 w-3.5" /> Start Another
-          </Link>
-        </div>
-      </div>
-
-      {/* Overall Score & Rubric */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        <div className="rounded-2xl border border-indigo-500/30 bg-indigo-500/10 p-6 flex flex-col justify-center items-center text-center space-y-2">
-          <span className="text-[11px] uppercase tracking-wider text-indigo-400 font-semibold">
-            Overall Practice Estimate
-          </span>
-          <div className="text-4xl font-extrabold">
-            {report.overall_score !== null && report.overall_score !== undefined
-              ? `${Math.round(report.overall_score)}%`
-              : "Unscored"}
-          </div>
-          <p className="text-[11px] text-muted-foreground">{report.note}</p>
-        </div>
-
-        <div className="md:col-span-2 rounded-2xl border border-border bg-card p-5 space-y-3">
-          <h2 className="text-sm font-semibold">Transparent Scoring Rubric</h2>
-          <div className="space-y-2.5">
-            {[
-              ["Technical Knowledge", rubric.technical_knowledge],
-              ["Communication Clarity", rubric.communication_clarity],
-              ["Problem Solving", rubric.problem_solving],
-              ["Answer completeness", rubric.answer_completeness??rubric.answer_structure],
-              ["English grammar",rubric.english_grammar],["Vocabulary",rubric.vocabulary],["Experience examples",rubric.experience_examples],
-              ["Role-Specific Knowledge", rubric.role_specific_knowledge],
-            ].map(([label, val]) => (
-              <div key={String(label)} className="space-y-1 text-xs">
-                <div className="flex justify-between">
-                  <span>{label}</span>
-                  <span className="font-mono font-semibold">{val !== null && val !== undefined ? `${Math.round(Number(val))}%` : "Unavailable"}</span>
-                </div>
-                <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
-                  <div className="h-full bg-indigo-500" style={{ width: `${Math.min(100, Math.max(0, Number(val || 0)))}%` }} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Strengths, Weak Areas, Improvements */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="rounded-xl border border-border bg-card p-4 space-y-2">
-          <h3 className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
-            <CheckCircle2 className="h-3.5 w-3.5" /> Strengths
-          </h3>
-          <ul className="text-xs text-muted-foreground space-y-1 list-disc pl-4">
-            {(report.strengths || []).map((s: string, i: number) => <li key={i}>{s}</li>)}
-          </ul>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-4 space-y-2">
-          <h3 className="text-xs font-semibold text-amber-400">Weak Areas</h3>
-          <ul className="text-xs text-muted-foreground space-y-1 list-disc pl-4">
-            {(report.weak_areas || []).length > 0
-              ? report.weak_areas.map((w: string, i: number) => <li key={i}>{w}</li>)
-              : <li>No major gaps flagged.</li>}
-          </ul>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-4 space-y-2">
-          <h3 className="text-xs font-semibold text-indigo-400 flex items-center gap-1.5">
-            <Sparkles className="h-3.5 w-3.5" /> Recommended Improvements
-          </h3>
-          <ul className="text-xs text-muted-foreground space-y-1 list-disc pl-4">
-            {(report.recommended_improvements || []).map((r: string, i: number) => <li key={i}>{r}</li>)}
-          </ul>
-          <Link href="/daily-practice" className="inline-block text-[11px] text-indigo-400 hover:underline pt-1">
-            Practice Weak Topics →
-          </Link>
-        </div>
-      </div>
-
-      {/* Per-Question Breakdown */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold">Question-by-Question Review</h2>
-          <Link href="/ai-interview/history" className="text-xs text-indigo-400 hover:underline inline-flex items-center gap-1">
-            <History className="h-3.5 w-3.5" /> Interview History
-          </Link>
-        </div>
-
-        {(report.questions || []).map((q: any, idx: number) => (
-          <div key={q.id || idx} className="rounded-xl border border-border bg-card p-5 space-y-2.5 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-indigo-400">
-                Q{idx + 1} • {q.section} {q.is_follow_up ? "(Follow-up)" : ""}
-              </span>
-              {q.score_estimate !== null && q.score_estimate !== undefined && (
-                <span className="px-2 py-0.5 rounded bg-muted font-mono">{Math.round(q.score_estimate)}%</span>
-              )}
-            </div>
-            <div className="text-sm font-medium">{q.question}</div>
-            <div className="p-2.5 rounded-lg bg-muted/40">
-              <span className="text-muted-foreground font-semibold">Your Answer: </span>
-              <span>{q.answer || "(No answer recorded)"}</span>
-            </div>
-            <div>
-              <span className="font-semibold">AI Feedback: </span>
-              <span className="text-muted-foreground">{q.feedback}</span>
-            </div>
-            {Array.isArray(q.missing_concepts) && q.missing_concepts.length > 0 && (
-              <div>
-                <span className="font-semibold text-amber-400">Missing Concepts: </span>
-                <span className="text-muted-foreground">{q.missing_concepts.join(", ")}</span>
-              </div>
-            )}
-            {q.suggested_answer && (
-              <div>
-                <span className="font-semibold text-emerald-400">Suggested Improved Answer: </span>
-                <span className="text-muted-foreground">{q.suggested_answer}</span>
-              </div>
-            )}
-            {q.study?.length>0&&<p>Study next · {q.study.join(", ")}</p>}
-            {q.technical_explanation && (
-              <div>
-                <span className="font-semibold text-indigo-400">What was correct </span>
-                <span className="text-muted-foreground">{q.technical_explanation}</span>
-              </div>
-            )}
-          </div>
+            {t}
+          </button>
         ))}
-      </div>
-    </div>
+      </nav>
+      {tab === 0 && (
+        <div className="grid sm:grid-cols-2 gap-4">
+          {[r.strengths, r.weak_areas?.slice(0, 3)].map((items, n) => (
+            <article key={n} className={box}>
+              <h2 className="font-semibold">
+                {n ? "Top improvements" : "Strengths"}
+              </h2>
+              {items?.length
+                ? items.map((v, j) => <p key={j}>{v}</p>)
+                : "Not assessed"}
+            </article>
+          ))}
+        </div>
+      )}
+      {[0, 2, 3].includes(tab) && (
+        <section className={box}>
+          <h2 className="font-semibold">Assessed criteria</h2>
+          {assessed.length ? (
+            <ResponsiveContainer
+              width="100%"
+              height={Math.max(135, assessed.length * 36)}
+            >
+              <BarChart layout="vertical" data={assessed}>
+                <XAxis type="number" domain={[0, 100]} />
+                <YAxis
+                  width={145}
+                  type="category"
+                  dataKey="label"
+                  fontSize={12}
+                />
+                <Tooltip />
+                <Bar dataKey="value" fill="#8054de" radius={5} />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <p>Not assessed</p>
+          )}
+          {measures.map((m) => (
+            <p className="capitalize" key={m.label}>
+              {m.label} · {m.value ?? "Not assessed"}
+            </p>
+          ))}
+          {tab === 3 && (
+            <p>
+              Pronunciation · Not assessed. Transcript feedback cannot establish
+              pronunciation.
+            </p>
+          )}
+        </section>
+      )}
+      {tab === 1 &&
+        r.questions.map((q, n) => (
+          <details className={box} key={q.id}>
+            <summary className="cursor-pointer font-semibold">
+              {n + 1}. {q.question} · {q.score_estimate ?? "Not assessed"}
+            </summary>
+            {Object.entries({
+              "Your answer": q.answer || "No answer recorded",
+              "Answer evidence": q.evidence,
+              Review: q.feedback,
+              "Correct concepts": q.technical_explanation,
+              "Missing concepts": q.missing_concepts?.join(", "),
+              "Potential inaccuracies": q.inaccuracies?.join(", "),
+              "Example response for practice": q.suggested_answer,
+              "Practice next": q.study?.join(", "),
+            }).map(([label, v]) => (
+              <p key={label}>
+                <strong className="block">{label}</strong>
+                {v || "Not assessed"}
+              </p>
+            ))}
+            <div className="flex gap-4 text-violet-600">
+              <button onClick={() => retry(q.id)}>Retry this question</button>
+              <button onClick={() => retry(q.id, true)}>
+                Practice similar questions
+              </button>
+            </div>
+          </details>
+        ))}
+      {tab === 4 && (
+        <section className={box}>
+          <h2 className="font-semibold">Seven-day practice plan</h2>
+          {r.recommended_improvements?.map((v, j) => <p key={j}>{v}</p>)}
+          {r.improvement_plan?.length
+            ? r.improvement_plan.map((d) => (
+                <article key={d.day}>
+                  <strong>
+                    Day {d.day} · {d.topic}
+                  </strong>
+                  <p>{d.activity}</p>
+                </article>
+              ))
+            : "No supported practice gaps available for a schedule."}
+        </section>
+      )}
+    </main>
   );
 }

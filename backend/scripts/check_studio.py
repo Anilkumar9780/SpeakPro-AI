@@ -85,6 +85,9 @@ with TestClient(app, headers={"origin": "http://localhost:3022"}) as c:
             )
             page.on("pageerror", lambda e: print("PAGE ERROR", str(e)[:160]))
             page.goto("http://localhost:3022/ai-interview")
+            page.get_by_role("button", name="Upload Resume").wait_for()
+            Path("studio-evidence").mkdir(exist_ok=True)
+            page.screenshot(path="studio-evidence/after.png", full_page=True)
             page.get_by_role("button", name="Upload Resume").click()
             page.locator("input[type=file]").set_input_files(
                 dict(
@@ -109,7 +112,7 @@ with TestClient(app, headers={"origin": "http://localhost:3022"}) as c:
                 == page.get_by_label("Original text").input_value()
             )
             print("ACCEPT UNDO PASS")
-            page.get_by_role("button", name="ATS Checker").click()
+            page.screenshot(path="studio-evidence/review.png", full_page=True)
             page.get_by_text("See how an ATS may read your resume.").click()
             assert "Sara Singh" in page.locator("pre").first.inner_text()
             print("BROWSER PASS")
@@ -151,12 +154,81 @@ with TestClient(app, headers={"origin": "http://localhost:3022"}) as c:
             res.raise_for_status()
             iid = res.json()["id"]
             url = "/api/v1/interviews/" + str(iid)
+            from backend.services.studio import export
+
+            pdf = export(data["text"], "pdf")
+            pdfid = c.post(
+                "/api/v1/resumes/upload", files={"file": ("second.pdf", pdf)}
+            ).json()["id"]
+            assert pdfid != 1
+            pdfpath = "/api/v1/resumes/" + str(pdfid)
+            import httpx
+
+            # Keep local inference on the same ASGI loop as the browser session.
+            response = httpx.post(
+                "http://127.0.0.1:8022" + pdfpath + "/analyze",
+                json={},
+                headers={
+                    "origin": "http://localhost:3022",
+                    "cookie": "; ".join(k + "=" + v for k, v in c.cookies.items()),
+                },
+                timeout=95,
+            )
+            assert '"done": true' in response.text
+            assert "Sara Singh" in c.get(pdfpath).json()["text"]
+            print("PDF PASS")
+            page.get_by_role("button", name="Job Match", exact=True).click()
+            page.get_by_label("Job description", exact=True).fill(
+                "Required: Python and React.js. Preferred: Docker."
+            )
+            page.get_by_role("button", name="Analyze against role").click()
+            page.get_by_text("Requirement evidence", exact=False).first.wait_for(
+                timeout=80000
+            )
+            page.screenshot(path="studio-evidence/match.png", full_page=True)
+            print("MATCH PASS")
+            page.add_init_script("""window.WebSocket=class extends WebSocket{constructor(url,...opts){super(String(url).replace(':8000',':8022'),...opts)}};
+            if(navigator.mediaDevices){const original=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+            navigator.mediaDevices.getUserMedia=async c=>{const stream=await original(c);if(stream.getAudioTracks().length)window.mic=stream.getAudioTracks()[0];return stream};}""")
+            page.goto("http://localhost:3022/ai-interview/device-check?id=" + str(iid))
+            page.get_by_text("Interviewer ready", exact=True).wait_for(timeout=98000)
+            page.screenshot(path="studio-evidence/devices.png", full_page=True)
+            page.get_by_role("button", name="Enter Fullscreen", exact=False).click()
+            page.wait_for_function(
+                "performance.getEntriesByName('studio-question-playback').length>0",
+                timeout=40000,
+            )
+            print(
+                "Browser startup ms",
+                page.evaluate(
+                    "performance.getEntriesByName('studio-question-playback')[0].duration"
+                ),
+            )
+            page.wait_for_timeout(2600)
+            print(
+                "VIDEO",
+                page.locator("video").first.evaluate(
+                    "v=>[v.readyState,v.videoWidth,v.currentTime]"
+                ),
+            )
+            page.screenshot(path="studio-evidence/room.png", full_page=True)
+            page.evaluate("window.mic.dispatchEvent(new Event('ended'))")
+            page.get_by_text("Microphone disconnected.", exact=False).wait_for(
+                timeout=5000
+            )
+            page.goto("about:blank")
+            print("DEVICE PASS")
             c.post(url + "/start").raise_for_status()
             with c.websocket_connect("/ws/interviews/" + str(iid)) as ws:
+                progress = {}
 
                 def hear():
                     while True:
                         msg = ws.receive_json()
+                        if msg.get("progress"):
+                            progress.update(msg["progress"])
+                        if msg["type"] == "resume_question":
+                            ws.send_json({"type": "repeat_question"})
                         if msg["type"] == "error":
                             raise RuntimeError(msg["message"])
                         if msg["type"] == "ai_complete":
@@ -166,6 +238,7 @@ with TestClient(app, headers={"origin": "http://localhost:3022"}) as c:
                                     "generation_id": msg["generation_id"],
                                 }
                             )
+                            msg["progress"] = progress.copy()
                             print(
                                 msg["question_text"][:160],
                                 msg["progress"]["core_questions_asked"],
@@ -188,6 +261,9 @@ with TestClient(app, headers={"origin": "http://localhost:3022"}) as c:
             print("REPORT", report["overall_score"], report["rubric"])
             assert report["rubric"]["technical_knowledge"] is None
             assert report["overall_score"] is not None
+            page.goto("http://localhost:3022/ai-interview/result/" + str(iid))
+            page.get_by_role("button", name="Question Breakdown").wait_for()
+            page.screenshot(path="studio-evidence/report.png", full_page=True)
             assert c.get(url + "/report.pdf").content.startswith(b"%PDF")
             assert c.get("/api/v1/interviews/analytics").json()[0]["seconds"] == 30
             assert (
@@ -197,6 +273,9 @@ with TestClient(app, headers={"origin": "http://localhost:3022"}) as c:
             assert c.post(url + "/retry?weak=true").status_code == 200
             assert c.delete(path).is_success
             assert c.get(path).status_code == 404
+            page.goto("http://localhost:3022/ai-interview?tab=4")
+            page.get_by_role("button", name="Retry same interview").first.wait_for()
+            page.screenshot(path="studio-evidence/history.png", full_page=True)
             print("STUDIO PASS")
         finally:
             browser.close()

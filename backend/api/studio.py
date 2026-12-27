@@ -17,7 +17,10 @@ from backend.database.account_data import account_id
 from backend.database.db import Base, SessionLocal, get_db
 from backend.database.models import AIInterviewSession
 from backend.services import studio as engine
-from backend.services.ai_interview_service import generate_interview_plan
+from backend.services.ai_interview_service import (
+    CandidateContext,
+    generate_interview_plan,
+)
 
 
 class Resume(Base):
@@ -48,7 +51,14 @@ def find(db, id):
 
 def summary(r):
     return dict(
-        id=r.id, name=r.name, parent=r.parent, score=r.data.get("ats", {}).get("score")
+        id=r.id,
+        name=r.name,
+        parent=r.parent,
+        role=r.data.get("job", {}).get("role"),
+        match_score=r.data.get("match", {}).get("score"),
+        confirmed=r.data.get("confirmed", False),
+        step=r.data.get("step", 0),
+        score=r.data.get("ats", {}).get("score"),
     )
 
 
@@ -83,6 +93,11 @@ async def upload(file: UploadFile, db=Depends(get_db)):
     return summary(r)
 
 
+@router.get("/resumes/templates")
+def list_templates():
+    return engine.RESUME_TEMPLATES
+
+
 @router.get("/resumes")
 def versions(db=Depends(get_db)):
     return [
@@ -94,10 +109,95 @@ def versions(db=Depends(get_db)):
     ]
 
 
+@router.get("/resumes/{id}/file")
+def original_file(id: int, db=Depends(get_db)):
+    r = find(db, id)
+    ext = Path(r.name).suffix.lower()
+    media = (
+        "application/pdf"
+        if ext == ".pdf"
+        else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    return Response(
+        r.raw,
+        media_type=media,
+        headers={"Content-Disposition": f'inline; filename="{Path(r.name).name}"'},
+    )
+
+
+class DraftSave(BaseModel):
+    draft_text: str = Field("", max_length=80000)
+    selected_template: str = Field("clean_ats", max_length=64)
+    suggestion_decisions: dict[str, str] = Field(default_factory=dict)
+
+
+@router.patch("/resumes/{id}/draft")
+def save_draft(id: int, body: DraftSave, db=Depends(get_db)):
+    r = find(db, id)
+    d = dict(r.data or {})
+    d["draft_text"] = body.draft_text
+    d["selected_template"] = body.selected_template
+    d["suggestion_decisions"] = body.suggestion_decisions
+    d["draft_updated_at"] = datetime.now(timezone.utc).isoformat()
+    r.data = d
+    db.commit()
+    return {"id": r.id, "saved": True, "selected_template": body.selected_template}
+
+
+class StyledExportRequest(BaseModel):
+    template: str = "clean_ats"
+    text: str | None = Field(None, max_length=80000)
+    font_family: str = "Helvetica"
+    font_size: float = Field(10.0, ge=8.5, le=12.5)
+    line_spacing: float = Field(1.3, ge=1.15, le=1.6)
+    margin_pt: float = Field(48.0, ge=32.0, le=72.0)
+    accent_color: str = "#6d28d9"
+    filename: str = Field("Resume.pdf", max_length=160)
+
+
+@router.post("/resumes/{id}/export-styled")
+def export_styled(id: int, body: StyledExportRequest, db=Depends(get_db)):
+    r = find(db, id)
+    d = _ensure_extracted(r, db)
+    source_text = (body.text or d.get("draft_text") or d.get("text") or "").strip()
+    if not source_text:
+        raise HTTPException(422, "Resume text is empty")
+    pdf_bytes, validation = engine.export_styled_pdf(
+        text=source_text,
+        template=body.template,
+        font_family=body.font_family,
+        font_size=body.font_size,
+        line_spacing=body.line_spacing,
+        margin_pt=body.margin_pt,
+        accent_color=body.accent_color,
+    )
+    safe_name = Path(body.filename or "Resume.pdf").name
+    if not safe_name.lower().endswith(".pdf"):
+        safe_name = safe_name + ".pdf"
+    safe_name = "".join(c for c in safe_name if c.isalnum() or c in "._- ")[:120] or "Resume.pdf"
+    return Response(
+        pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "X-PDF-Selectable": str(validation.get("selectable_text", False)).lower(),
+            "X-PDF-Pages": str(validation.get("page_count", 0)),
+        },
+    )
+
+
 @router.get("/resumes/{id}")
 def read(id: int, db=Depends(get_db)):
     r = find(db, id)
-    return {**summary(r), **r.data, "history": r.history}
+    extra = {}
+    if "profile" in r.data:
+        extra["claims"] = engine.claims(
+            r.data["text"], r.data["profile"], r.data.get("confirmed", False)
+        )
+        extra["quality"] = engine.quality(
+            r.data["profile"], r.data.get("job", {}).get("role")
+        )
+    return {**summary(r), **r.data, **extra, "history": r.history}
 
 
 @router.delete("/resumes/{id}")
@@ -142,7 +242,14 @@ def analytics(db=Depends(get_db)):
             level=s.difficulty,
             score=s.overall_score,
             seconds=s.elapsed_seconds,
-            date=s.completed_at,
+            date=s.completed_at or s.created_at,
+            completed=s.core_questions_asked,
+            resume=(s.extracted_resume or {}).get("source_id"),
+            competencies=[
+                k
+                for k, v in (s.report or {}).get("rubric", {}).items()
+                if v is not None
+            ],
             rubric=(s.report or {}).get("rubric", {}),
             weak=(s.report or {}).get("weak_areas", []),
             strong=(s.report or {}).get("strengths", []),
@@ -172,6 +279,8 @@ class Revision(BaseModel):
 
 class Profile(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    headline: str = ""
+    responsibilities: list[str] = []
     full_name: str = ""
     email: str = ""
     phone: str = ""
@@ -195,6 +304,15 @@ class Profile(BaseModel):
     languages: list[str] = []
 
 
+def checked(text, fmt):
+    try:
+        return engine.verified_export(text, fmt)
+    except Exception as exc:
+        raise HTTPException(
+            422, "Text verification failed. Try DOCX or check unsupported characters."
+        ) from exc
+
+
 @router.post("/resumes/{id}/versions")
 def save_version(id: int, body: Revision, db=Depends(get_db)):
     old = find(db, id)
@@ -202,7 +320,7 @@ def save_version(id: int, body: Revision, db=Depends(get_db)):
         raise HTTPException(422, "Resume cannot be blank")
     r = Resume(
         name=Path(old.name).stem + "-edited.docx",
-        raw=engine.export(body.text, "docx"),
+        raw=checked(body.text, "docx"),
         parent=id,
     )
     db.add(r)
@@ -220,7 +338,7 @@ def confirm(id: int, body: Profile, db=Depends(get_db)):
         r.data = {
             **r.data,
             "match": engine.match(
-                r.data["text"],
+                engine.reviewed_text(body.model_dump()),
                 body.model_dump(),
                 r.data["job"],
                 r.data["match"].get("evidence"),
@@ -243,7 +361,7 @@ def download(id: int, format: str = "pdf", db=Depends(get_db)):
     if format not in ("docx", "pdf") or not r.data.get("text"):
         raise HTTPException(422, "Select a parsed version and PDF or DOCX")
     return Response(
-        engine.export(r.data["text"], format),
+        checked(r.data["text"], format),
         media_type="application/pdf"
         if format == "pdf"
         else "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -295,12 +413,12 @@ async def analyze(id: int, job: Job = Job(), db=Depends(get_db)):
         with SessionLocal() as work:
             r = find(work, id)
             d = dict(r.data)
-            start = d.get("step", 0) if d.get("rules") == 1 else 0
+            start = d.get("step", 0) if d.get("rules") == 2 else 0
             if target != d.get("job"):
                 start = min(4, start)
             if start == 8 and not d.get("ai_available"):
                 start = 5
-            d.update(job=target, rules=1)
+            d.update(job=target, rules=2)
             for step in range(start, 8):
                 if step == 4 and not (job.description.strip() or job.required.strip()):
                     d.pop("match", None)
@@ -362,7 +480,7 @@ def check(id: int, db=Depends(get_db)):
     r = find(db, id)
     if not r.data.get("text"):
         raise HTTPException(409, "Analyze your resume first")
-    return engine.ats(r.data)
+    return r.data.get("ats") or engine.ats(r.data)
 
 
 @router.post("/resumes/{id}/job-match")
@@ -389,7 +507,89 @@ async def improve(id: int, db=Depends(get_db)):
     return result
 
 
+def _ensure_extracted(r: Resume, db) -> dict:
+    """Run lightweight, ATS-free text/profile extraction if not yet present."""
+    d = dict(r.data or {})
+    if d.get("text") and d.get("profile"):
+        return d
+    extracted = engine.extract(r.name, r.raw)
+    profile = engine.parse(extracted["text"])
+    skill_data = engine.skills(extracted["text"])
+    profile = {**profile, **skill_data}
+    d.update(
+        text=extracted["text"],
+        warnings=extracted.get("warnings", []),
+        issues=extracted.get("issues", []),
+        profile=profile,
+        extracted_at=datetime.now(timezone.utc).isoformat(),
+    )
+    r.data = d
+    db.commit()
+    return d
+
+
+@router.post("/resumes/{id}/extract")
+def extract_resume_only(id: int, db=Depends(get_db)):
+    """Lightweight resume extraction for Interview Studio — no ATS or LLM required."""
+    r = find(db, id)
+    try:
+        d = _ensure_extracted(r, db)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {
+        **summary(r),
+        "text": d.get("text", ""),
+        "profile": d.get("profile", {}),
+        "warnings": d.get("warnings", []),
+        "issues": d.get("issues", []),
+        "claims": engine.claims(
+            d.get("text", ""), d.get("profile", {}), d.get("confirmed", False)
+        ),
+    }
+
+
+class ResumeRename(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+@router.patch("/resumes/{id}/meta")
+def rename_resume(id: int, body: ResumeRename, db=Depends(get_db)):
+    r = find(db, id)
+    clean_name = Path(body.name.strip()).name[:200]
+    if not clean_name:
+        raise HTTPException(422, "Provide a valid resume name")
+    ext = Path(r.name).suffix
+    if ext and not clean_name.lower().endswith(ext.lower()):
+        clean_name = clean_name + ext
+    r.name = clean_name
+    db.commit()
+    return summary(r)
+
+
+@router.post("/resumes/{id}/duplicate")
+def duplicate_resume(id: int, db=Depends(get_db)):
+    old = find(db, id)
+    copy_name = f"{Path(old.name).stem}-copy{Path(old.name).suffix}"
+    new_r = Resume(
+        name=copy_name,
+        raw=old.raw,
+        parent=old.id,
+        data=dict(old.data or {}),
+        history=[
+            *(old.history or []),
+            {
+                "stage": f"Duplicated from #{old.id}",
+                "time": datetime.now(timezone.utc).isoformat(),
+            },
+        ],
+    )
+    db.add(new_r)
+    db.commit()
+    return summary(new_r)
+
+
 class Practice(BaseModel):
+    focus_mode: str = "practice"
     resume_id: int | None = None
     job: Job
     name: str = Field(min_length=1, max_length=120)
@@ -404,9 +604,13 @@ def generate(body: Practice, db=Depends(get_db)):
         raise HTTPException(422, "Choose a role and supported duration")
     job = validate(body.job)
     r = find(db, body.resume_id) if body.resume_id else None
-    if r and not r.data.get("confirmed"):
-        raise HTTPException(409, "Confirm resume information first")
-    profile = dict(r.data["profile"]) if r else {}
+    profile: dict = {}
+    if r is not None:
+        try:
+            d = _ensure_extracted(r, db)
+            profile = dict(d.get("profile") or {})
+        except ValueError as exc:
+            raise HTTPException(422, f"Could not read resume: {exc}") from exc
     previous = (
         db.query(AIInterviewSession)
         .filter_by(
@@ -418,13 +622,16 @@ def generate(body: Practice, db=Depends(get_db)):
         .first()
     )
     comparison = {}
-    if r:
+    if r and profile:
         evidence = (
-            r.data.get("match", {}).get("evidence")
-            if job == r.data.get("job")
+            (r.data or {}).get("match", {}).get("evidence")
+            if job == (r.data or {}).get("job")
             else None
         )
-        comparison = engine.match(r.data["text"], profile, job, evidence)
+        if job.get("description", "").strip() or job.get("required", "").strip():
+            comparison = engine.match(
+                engine.reviewed_text(profile), profile, job, evidence
+            )
     else:
         comparison = {
             "missing": [s.strip() for s in body.job.required.split(",") if s.strip()]
@@ -442,9 +649,20 @@ def generate(body: Practice, db=Depends(get_db)):
         primary_skills=profile.get("technical_skills", []),
         extracted_resume=profile,
     )
+    snapshot = CandidateContext(
+        profile=profile,
+        job=job,
+        difficulty=body.difficulty,
+        history=[previous.id] if previous else [],
+        improvement_areas=((r.data or {}).get("feedback", [])[:4] if r else []),
+        unclear=comparison.get("clarify", []),
+    ).snapshot()
+    plan["context"] = snapshot
+    plan["workflow_state"] = "READY"
     s = AIInterviewSession(
-        candidate_name=body.name,
-        target_role=body.job.role,
+        candidate_name=body.name.strip(),
+        focus_mode="strict" if body.focus_mode == "strict" else "practice",
+        target_role=body.job.role.strip(),
         interview_type=body.interview_type,
         difficulty=body.difficulty,
         duration_minutes=body.duration_minutes,
@@ -460,11 +678,25 @@ def generate(body: Practice, db=Depends(get_db)):
     )
     db.add(s)
     db.commit()
-    return {"id": s.id, "plan": plan}
+    return {
+        "id": s.id,
+        "workflow_state": "READY",
+        "plan": {
+            k: v
+            for k, v in plan.items()
+            if k != "context" and (k != "questions" or s.focus_mode != "strict")
+        },
+    }
 
 
 @router.post("/interviews/{id}/retry")
-def retry(id: int, weak: bool = False, db=Depends(get_db)):
+def retry(
+    id: int,
+    weak: bool = False,
+    question: int | None = None,
+    similar: bool = False,
+    db=Depends(get_db),
+):
     old = db.get(AIInterviewSession, id)
     if not old:
         raise HTTPException(404, "Interview unavailable")
@@ -491,6 +723,37 @@ def retry(id: int, weak: bool = False, db=Depends(get_db)):
         attrs["extracted_resume"] = {
             **attrs["extracted_resume"],
             "practice": (old.report or {}).get("weak_areas", [])[:6],
+        }
+    if question is not None:
+        turn = next((t for t in old.turns if t.id == question), None)
+        if not turn:
+            raise HTTPException(404, "Question unavailable")
+        plan = old.interview_plan or {}
+        specs = plan.get("questions", [])
+        spec = (
+            specs[turn.question_index]
+            if turn.question_index < len(specs)
+            else {
+                "competency": turn.section_name,
+                "purpose": "Retry",
+                "evidence": "",
+                "expected": "Relevant example",
+            }
+        )
+        attrs["interview_plan"] = {
+            **plan,
+            "retry": turn.question_text,
+            "similar": similar,
+            "sections": [
+                dict(
+                    index=0,
+                    name=turn.section_name,
+                    planned_questions=1,
+                    focus=spec["purpose"],
+                )
+            ],
+            "questions": [spec],
+            "total_core_questions": 1,
         }
     s = AIInterviewSession(**attrs)
     db.add(s)
@@ -527,12 +790,16 @@ def pdf_report(id: int, db=Depends(get_db)):
                 q["question"],
                 q.get("answer") or "Unanswered",
                 q.get("feedback"),
+                q.get("evidence"),
+                *q.get("inaccuracies", []),
                 q.get("technical_explanation"),
                 *q.get("missing_concepts", []),
                 q.get("suggested_answer"),
                 *q.get("study", []),
             ]
         )
+    for day in report.get("improvement_plan", []):
+        lines.append(f"Day {day['day']} - {day['topic']} - {day['activity']}")
     return Response(
         engine.export("\n".join(str(s) for s in lines if s), "pdf"),
         media_type="application/pdf",

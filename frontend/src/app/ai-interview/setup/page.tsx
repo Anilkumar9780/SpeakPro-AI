@@ -1,287 +1,645 @@
 "use client";
 
-import { backendFetch } from "@/lib/api";
-
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
   Check,
+  CheckCircle2,
+  Clock,
   FileText,
+  Loader2,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
-  Upload,
+  UploadCloud,
 } from "lucide-react";
-import { API_BASE } from "@/lib/api";
+import { API_BASE, apiFetch, backendFetch } from "@/lib/api";
 import { INTERVIEW_TYPES, ROLE_SUGGESTIONS } from "@/lib/aiInterviewTypes";
 
-const STEP_LABELS = [
-  "Candidate Details",
-  "Resume Analysis",
-  "Interview Config",
-  "Device Check",
-  "Screen Sharing",
-  "Start Interview",
+type WizardState =
+  | "DRAFT"
+  | "RESUME_SELECTED"
+  | "DETAILS_COMPLETED"
+  | "PREPARING"
+  | "READY"
+  | "STARTING"
+  | "IN_PROGRESS"
+  | "COMPLETED"
+  | "FAILED";
+
+type ResumeItem = {
+  id: number;
+  name: string;
+  role?: string | null;
+  confirmed?: boolean;
+  score?: number | null;
+};
+
+type ExtractedProfile = {
+  full_name?: string;
+  email?: string;
+  technical_skills?: string[];
+  soft_skills?: string[];
+  years_experience?: number | null;
+  job_titles?: string[];
+  companies?: string[];
+};
+
+type PlanSection = {
+  index: number;
+  name: string;
+  planned_questions: number;
+  focus: string;
+};
+
+const STEP_TITLES = [
+  "Resume",
+  "Job Details",
+  "AI Preparation",
+  "Ready to Start",
 ];
 
-const DIFFICULTIES = ["Beginner", "Junior", "Intermediate", "Senior", "Lead", "Expert"];
-const DURATIONS = [15, 30, 45, 60];
+const DIFFICULTIES = [
+  "Beginner",
+  "Junior",
+  "Intermediate",
+  "Senior",
+  "Lead",
+  "Expert",
+];
 
-function SetupWizardContent() {
+const DURATIONS = [10, 15, 30, 45, 60];
+const DRAFT_KEY = "speakpro_interview_wizard_draft_v1";
+
+function InterviewWizardContent() {
   const router = useRouter();
   const params = useSearchParams();
-  const initialType = params.get("type") || "Technical Interview";
+  const resumeIdParam = params.get("resumeId");
   const existingIdParam = params.get("id");
+  const initialType = params.get("type") || "Technical Interview";
 
-  const [step, setStep] = useState(1); // 1..3 here; 4..6 on /device-check
+  const [step, setStep] = useState(1);
+  const [workflowState, setWorkflowState] = useState<WizardState>("DRAFT");
+  const [error, setError] = useState<string | null>(null);
+
+  // Step 1: Resume (completely optional, zero ATS requirement!)
+  const [resumes, setResumes] = useState<ResumeItem[]>([]);
+  const [loadingResumes, setLoadingResumes] = useState(true);
+  const [selectedResumeId, setSelectedResumeId] = useState<number | null>(
+    resumeIdParam ? Number(resumeIdParam) : null
+  );
+  const [uploading, setUploading] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [extractedProfile, setExtractedProfile] =
+    useState<ExtractedProfile | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+
+  // Step 2: Job Details
+  const [candidateName, setCandidateName] = useState("");
+  const [targetRole, setTargetRole] = useState("");
+  const [roleSearch, setRoleSearch] = useState("");
+  const [interviewType, setInterviewType] = useState(initialType);
+  const [difficulty, setDifficulty] = useState("Intermediate");
+  const [duration, setDuration] = useState(30);
+  const [focusMode, setFocusMode] = useState<"practice" | "strict">("practice");
+  const [jobDescription, setJobDescription] = useState("");
+
+  // Step 3 & 4: AI Preparation & Ready
   const [interviewId, setInterviewId] = useState<number | null>(
     existingIdParam ? Number(existingIdParam) : null
   );
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [prepStage, setPrepStage] = useState("");
+  const [prepProgress, setPrepProgress] = useState(0);
+  const [plan, setPlan] = useState<{
+    total_core_questions?: number;
+    sections?: PlanSection[];
+  } | null>(null);
+  const preparingRef = useRef(false);
 
-  // Step 1 fields
-  const [fullName, setFullName] = useState("Anil Kumar");
-  const [email, setEmail] = useState("");
-  const [targetRole, setTargetRole] = useState("Full Stack Developer");
-  const [roleSearch, setRoleSearch] = useState("");
-  const [yearsExp, setYearsExp] = useState(3);
-  const [designation, setDesignation] = useState("Software Developer");
-  const [primarySkills, setPrimarySkills] = useState<string[]>(["React.js", "Next.js", "TypeScript", "Node.js"]);
-  const [secondarySkillsText, setSecondarySkillsText] = useState("Docker, Redis, PostgreSQL");
-  const [language, setLanguage] = useState("English");
-  const [difficulty, setDifficulty] = useState("Intermediate");
-  const [duration, setDuration] = useState(30);
-
-  // Step 2 fields
-  const [jobDescription, setJobDescription] = useState("");
-  const [uploading, setUploading] = useState(false);
-  const [resumeFilename, setResumeFilename] = useState<string | null>(null);
-  const [resumeBanner, setResumeBanner] = useState<string | null>(null);
-  const [extracted, setExtracted] = useState<Record<string, any>>({});
-  const [dragOver, setDragOver] = useState(false);
-
-  // Step 3 fields
-  const [interviewType, setInterviewType] = useState(initialType);
-  const [focusMode, setFocusMode] = useState<"practice" | "strict">("practice");
-  const [plan, setPlan] = useState<{ total_core_questions?: number; sections?: any[] }>({});
-
+  // Load user's name + existing resumes
   useEffect(() => {
-    if (!existingIdParam) return;
-    backendFetch(`${API_BASE}/api/v1/interviews/${existingIdParam}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!d) return;
-        setInterviewId(d.id);
-        setFullName(d.candidate_name || "");
-        setEmail(d.candidate_email || "");
-        setTargetRole(d.target_role || "Full Stack Developer");
-        setYearsExp(d.years_experience ?? 2);
-        setDesignation(d.current_designation || "");
-        setPrimarySkills(d.primary_skills || []);
-        setSecondarySkillsText((d.secondary_skills || []).join(", "));
-        setLanguage(d.preferred_language || "English");
-        setDifficulty(d.difficulty || "Intermediate");
-        setDuration(d.duration_minutes || 30);
-        setInterviewType(d.interview_type || "Technical Interview");
-        setFocusMode(d.focus_mode || "practice");
-        setJobDescription(d.job_description || "");
-        setResumeFilename(d.resume_filename || null);
-        setExtracted(d.extracted_resume || {});
-        setPlan(d.interview_plan || {});
+    apiFetch<{ full_name: string }>("/api/v1/auth/me")
+      .then((u) => {
+        if (u?.full_name) {
+          setCandidateName((prev) => prev || u.full_name);
+        }
       })
       .catch(() => {});
-  }, [existingIdParam]);
 
-  const progressPct = Math.round((step / 6) * 100);
+    apiFetch<ResumeItem[]>("/api/v1/resumes")
+      .then((list) => setResumes(list || []))
+      .catch(() => {})
+      .finally(() => setLoadingResumes(false));
+  }, []);
 
-  const ensureCreatedOrUpdated = async (): Promise<number | null> => {
-    if (!fullName.trim() || !targetRole.trim()) {
-      setError("Full Name and Target Job Role are required.");
-      return null;
+  // Restore saved draft on mount (unless explicitly loading an existing interview or resumeId)
+  useEffect(() => {
+    if (existingIdParam) {
+      apiFetch<any>(`/api/v1/interviews/${existingIdParam}`)
+        .then((d) => {
+          if (!d) return;
+          setInterviewId(d.id);
+          setCandidateName(d.candidate_name || "");
+          setTargetRole(d.target_role || "");
+          setInterviewType(d.interview_type || "Technical Interview");
+          setDifficulty(d.difficulty || "Intermediate");
+          setDuration(d.duration_minutes || 30);
+          setFocusMode(d.focus_mode === "strict" ? "strict" : "practice");
+          setJobDescription(d.job_description || "");
+          setPlan(d.interview_plan || null);
+          const sourceId = d.extracted_resume?.source_id;
+          if (sourceId) setSelectedResumeId(Number(sourceId));
+          setWorkflowState("READY");
+          setStep(4);
+        })
+        .catch(() => setError("Could not load the selected interview."));
+      return;
     }
-    setSaving(true);
-    setError(null);
-    const secSkills = secondarySkillsText
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const payload = {
-      candidate_name: fullName.trim(),
-      candidate_email: email.trim() || null,
-      interview_type: interviewType,
-      target_role: targetRole.trim(),
-      years_experience: Number(yearsExp) || 0,
-      current_designation: designation.trim() || "Software Developer",
-      primary_skills: primarySkills,
-      secondary_skills: secSkills,
-      preferred_language: language,
-      difficulty,
-      duration_minutes: duration,
-      focus_mode: focusMode,
-      job_description: jobDescription,
-      extracted_resume: extracted,
-    };
+
     try {
-      const url = interviewId
-        ? `${API_BASE}/api/v1/interviews/${interviewId}`
-        : `${API_BASE}/api/v1/interviews`;
-      const method = interviewId ? "PATCH" : "POST";
-      const res = await backendFetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Failed to save interview setup.");
-      setInterviewId(data.id);
-      setPlan(data.interview_plan || {});
-      return data.id;
+      const raw = localStorage.getItem(DRAFT_KEY);
+      if (raw) {
+        const draft = JSON.parse(raw);
+        if (!resumeIdParam && draft.selectedResumeId) {
+          setSelectedResumeId(Number(draft.selectedResumeId));
+        }
+        if (draft.candidateName) setCandidateName(draft.candidateName);
+        if (draft.targetRole) setTargetRole(draft.targetRole);
+        if (draft.interviewType) setInterviewType(draft.interviewType);
+        if (draft.difficulty) setDifficulty(draft.difficulty);
+        if (draft.duration) setDuration(Number(draft.duration));
+        if (draft.focusMode) setFocusMode(draft.focusMode);
+        if (draft.jobDescription) setJobDescription(draft.jobDescription);
+      }
+    } catch {
+      // ignore invalid draft
+    }
+
+    if (resumeIdParam) {
+      const rid = Number(resumeIdParam);
+      if (rid > 0) {
+        setSelectedResumeId(rid);
+        setWorkflowState("RESUME_SELECTED");
+        void extractSelectedResume(rid);
+      }
+    }
+  }, [existingIdParam, resumeIdParam]);
+
+  // Persist draft across refreshes
+  useEffect(() => {
+    if (existingIdParam || interviewId) return;
+    try {
+      localStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({
+          selectedResumeId,
+          candidateName,
+          targetRole,
+          interviewType,
+          difficulty,
+          duration,
+          focusMode,
+          jobDescription,
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [
+    existingIdParam,
+    interviewId,
+    selectedResumeId,
+    candidateName,
+    targetRole,
+    interviewType,
+    difficulty,
+    duration,
+    focusMode,
+    jobDescription,
+  ]);
+
+  const extractSelectedResume = async (rid: number) => {
+    setExtracting(true);
+    setError(null);
+    try {
+      const data = await apiFetch<{
+        profile?: ExtractedProfile;
+        role?: string | null;
+      }>(`/api/v1/resumes/${rid}/extract`, { method: "POST" });
+      if (data?.profile) {
+        setExtractedProfile(data.profile);
+        if (data.profile.full_name) {
+          setCandidateName((prev) => prev || data.profile?.full_name || "");
+        }
+        if (data.role) {
+          setTargetRole((prev) => prev || data.role || "");
+        }
+      }
+      setWorkflowState("RESUME_SELECTED");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save setup.");
-      return null;
+      setError(
+        err instanceof Error
+          ? `Resume text could not be read automatically (${err.message}). You can still continue without it or choose another file.`
+          : "Could not read resume text automatically. You can still continue."
+      );
     } finally {
-      setSaving(false);
+      setExtracting(false);
     }
   };
 
-  const handleResumeUpload = async (file: File) => {
-    if (file.size > 10 * 1024 * 1024) {
-      setError("Resume file exceeds 10 MB limit.");
+  const handleUploadFile = async (file: File) => {
+    if (file.size === 0 || file.size > 10 * 1024 * 1024) {
+      setError("Choose a non-empty PDF or DOCX file up to 10 MB.");
       return;
     }
-    const lower = file.name.toLowerCase();
-    if (!lower.endsWith(".pdf") && !lower.endsWith(".docx")) {
-      setError("Only .pdf and .docx resumes are supported.");
+    if (!/\.(pdf|docx)$/i.test(file.name)) {
+      setError("Only PDF and DOCX resumes are supported.");
       return;
     }
-    setError(null);
     setUploading(true);
+    setError(null);
     try {
-      let id = interviewId;
-      if (!id) {
-        id = await ensureCreatedOrUpdated();
-        if (!id) return;
-      }
       const form = new FormData();
-      form.append("interview_id", String(id));
-      form.append("job_description", jobDescription);
-      form.append("resume_file", file);
-      const res = await backendFetch(`${API_BASE}/api/v1/interviews/resume`, {
+      form.append("file", file);
+      const res = await backendFetch(`${API_BASE}/api/v1/resumes/upload`, {
         method: "POST",
         body: form,
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Resume extraction failed.");
-      setResumeFilename(data.filename || file.name);
-      setExtracted(data.extracted_resume || {});
-      setPlan(data.interview_plan || {});
-      setResumeBanner(data.message || "We have analyzed your resume and prepared a personalized interview.");
-      const skills = data.extracted_resume?.technical_skills || [];
-      if (skills.length > 0) {
-        setPrimarySkills((prev) => Array.from(new Set([...prev, ...skills])).slice(0, 14));
+      if (!res.ok || !data?.id) {
+        throw new Error(data?.detail || "Upload failed. Please try again.");
       }
-      if (data.extracted_resume?.candidate_name) {
-        setFullName(data.extracted_resume.candidate_name);
-      }
+      setResumes((prev) => [data, ...prev.filter((r) => r.id !== data.id)]);
+      setSelectedResumeId(data.id);
+      setWorkflowState("RESUME_SELECTED");
+      await extractSelectedResume(data.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to analyze resume.");
+      setError(err instanceof Error ? err.message : "Upload failed.");
     } finally {
       setUploading(false);
     }
   };
 
-  const toggleSkillChip = (skill: string) => {
-    setPrimarySkills((prev) =>
-      prev.includes(skill) ? prev.filter((s) => s !== skill) : [...prev, skill]
-    );
+  const runPreparation = async () => {
+    if (preparingRef.current) return;
+    if (!candidateName.trim() || !targetRole.trim()) {
+      setError("Candidate Name and Target Job Role are required.");
+      setStep(2);
+      return;
+    }
+    preparingRef.current = true;
+    setError(null);
+    setStep(3);
+    setWorkflowState("PREPARING");
+
+    try {
+      let sid = interviewId;
+      if (!sid) {
+        setPrepStage("Creating personalized interview session...");
+        setPrepProgress(25);
+        const created = await apiFetch<{
+          id: number;
+          workflow_state?: WizardState;
+          plan: { total_core_questions?: number; sections?: PlanSection[] };
+        }>("/api/v1/interviews/generate", {
+          method: "POST",
+          body: JSON.stringify({
+            resume_id: selectedResumeId,
+            focus_mode: focusMode,
+            job: {
+              role: targetRole.trim(),
+              description: jobDescription.trim(),
+              level: difficulty,
+              industry: "",
+              required: "",
+            },
+            name: candidateName.trim(),
+            interview_type: interviewType,
+            difficulty,
+            duration_minutes: duration,
+          }),
+        });
+        sid = created.id;
+        setInterviewId(sid);
+        setPlan(created.plan || null);
+      }
+
+      setPrepStage("Generating tailored questions & warming interviewer voice...");
+      setPrepProgress(65);
+
+      const prepRes = await backendFetch(
+        `${API_BASE}/api/v1/interviews/${sid}/prepare`,
+        { method: "POST", signal: AbortSignal.timeout(90000) }
+      );
+      if (!prepRes.ok) {
+        throw new Error(
+          `Voice preparation returned HTTP ${prepRes.status}. You can retry or proceed to device check.`
+        );
+      }
+
+      setPrepStage("Interview ready!");
+      setPrepProgress(100);
+      setWorkflowState("READY");
+      try {
+        localStorage.removeItem(DRAFT_KEY);
+      } catch {
+        // ignore
+      }
+      setStep(4);
+    } catch (err) {
+      setWorkflowState("FAILED");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Preparation failed. Please retry."
+      );
+    } finally {
+      preparingRef.current = false;
+    }
   };
 
+  const selectedResume = resumes.find((r) => r.id === selectedResumeId);
   const filteredRoles = ROLE_SUGGESTIONS.filter((r) =>
     r.toLowerCase().includes(roleSearch.toLowerCase())
   );
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      {/* 6-Step Onboarding Progress Stepper */}
-      <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
+    <div className="max-w-4xl mx-auto p-4 md:p-8 space-y-6">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <Link
+            href="/ai-interview?tab=3"
+            className="text-xs text-violet-400 hover:underline inline-flex items-center gap-1 mb-1"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> Back to AI Interviews
+          </Link>
+          <h1 className="text-2xl font-bold tracking-tight">
+            Start New AI Interview
+          </h1>
+          <p className="text-xs text-muted-foreground">
+            No ATS optimization required — start practicing right away with any
+            resume or without one.
+          </p>
+        </div>
+        <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full border border-violet-500/30 bg-violet-500/10 text-violet-300">
+          State: {workflowState}
+        </span>
+      </div>
+
+      {/* Horizontal 4-Step Stepper */}
+      <div className="rounded-2xl border border-border bg-card p-5 space-y-3">
         <div className="flex items-center justify-between text-xs">
-          <span className="font-semibold text-indigo-400">
-            Step {step} of 6 — {STEP_LABELS[step - 1]}
+          <span className="font-semibold text-violet-400">
+            Step {step} of 4 — {STEP_TITLES[step - 1]}
           </span>
-          <span className="text-muted-foreground font-mono">{progressPct}% complete</span>
+          <span className="text-muted-foreground font-mono">
+            {Math.round((step / 4) * 100)}%
+          </span>
         </div>
         <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
           <div
-            className="h-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all duration-300"
-            style={{ width: `${progressPct}%` }}
+            className="h-full bg-gradient-to-r from-violet-500 to-indigo-500 transition-all duration-300"
+            style={{ width: `${(step / 4) * 100}%` }}
           />
         </div>
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-          {STEP_LABELS.map((label, idx) => {
-            const sNum = idx + 1;
-            const done = sNum < step;
-            const active = sNum === step;
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {STEP_TITLES.map((title, idx) => {
+            const num = idx + 1;
+            const done = num < step;
+            const active = num === step;
             return (
-              <div
-                key={label}
-                className={`text-[11px] px-2 py-1.5 rounded-lg border flex items-center gap-1.5 ${
+              <button
+                key={title}
+                type="button"
+                disabled={num > step || step === 3}
+                onClick={() => {
+                  if (num < step && step !== 3) setStep(num);
+                }}
+                className={`text-xs px-3 py-2 rounded-xl border flex items-center gap-2 transition-colors ${
                   done
                     ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
                     : active
-                    ? "border-indigo-500/40 bg-indigo-500/15 text-indigo-400 font-semibold"
-                    : "border-border text-muted-foreground"
+                      ? "border-violet-500/50 bg-violet-500/15 text-violet-300 font-semibold"
+                      : "border-border text-muted-foreground opacity-60"
                 }`}
               >
-                {done ? <Check className="h-3 w-3 shrink-0" /> : <span className="font-mono">{sNum}.</span>}
-                <span className="truncate">{label}</span>
-              </div>
+                {done ? (
+                  <Check className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <span className="font-mono">{num}.</span>
+                )}
+                <span className="truncate">{title}</span>
+              </button>
             );
           })}
         </div>
       </div>
 
       {error && (
-        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-400">
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-400"
+        >
           {error}
         </div>
       )}
 
-      {/* STEP 1: Candidate Information */}
+      {/* STEP 1: Resume */}
       {step === 1 && (
-        <div className="rounded-2xl border border-border bg-card p-6 space-y-5">
+        <section className="rounded-2xl border border-border bg-card p-6 space-y-5">
           <div>
-            <h1 className="text-xl font-bold">Candidate Registration</h1>
+            <h2 className="text-lg font-bold">Choose a Resume (Optional)</h2>
             <p className="text-xs text-muted-foreground">
-              Tell Alex about your background and target role for a tailored interview.
+              Upload a new PDF/DOCX, pick an existing resume from My Resumes, or
+              practice without a resume. No ATS check is required.
+            </p>
+          </div>
+
+          <label
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              const f = e.dataTransfer.files?.[0];
+              if (f) void handleUploadFile(f);
+            }}
+            className={`block rounded-xl border-2 border-dashed p-7 text-center cursor-pointer transition-colors ${
+              dragOver
+                ? "border-violet-500 bg-violet-500/10"
+                : "border-border hover:border-violet-500/50 bg-muted/20"
+            }`}
+          >
+            <UploadCloud className="h-8 w-8 mx-auto text-violet-400 mb-2" />
+            <div className="text-sm font-medium">
+              {uploading
+                ? "Uploading resume..."
+                : "Drag and drop PDF or DOCX here, or click to browse"}
+            </div>
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Max 10 MB • Processed 100% locally on your computer
+            </p>
+            <input
+              type="file"
+              accept=".pdf,.docx"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleUploadFile(f);
+                e.target.value = "";
+              }}
+            />
+          </label>
+
+          {/* Existing Resumes List */}
+          <div className="space-y-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Or Select Existing Resume
+            </h3>
+            {loadingResumes ? (
+              <div className="text-xs text-muted-foreground py-3">
+                Loading your resumes...
+              </div>
+            ) : resumes.length === 0 ? (
+              <div className="text-xs text-muted-foreground py-3">
+                No saved resumes yet. Upload one above or continue without a
+                resume.
+              </div>
+            ) : (
+              <div className="grid sm:grid-cols-2 gap-2.5">
+                {resumes.map((r) => {
+                  const active = selectedResumeId === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedResumeId(r.id);
+                        setWorkflowState("RESUME_SELECTED");
+                        void extractSelectedResume(r.id);
+                      }}
+                      className={`text-left p-3.5 rounded-xl border flex items-center gap-3 transition-colors ${
+                        active
+                          ? "border-violet-500 bg-violet-500/10"
+                          : "border-border hover:bg-muted/40"
+                      }`}
+                    >
+                      <FileText className="h-5 w-5 text-violet-400 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-medium truncate">
+                          {r.name}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">
+                          #{r.id} {r.role ? `• ${r.role}` : "• Ready for interview"}
+                        </div>
+                      </div>
+                      {active && (
+                        <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {extracting && (
+            <div className="p-3 rounded-xl bg-violet-500/10 border border-violet-500/20 text-xs text-violet-300 flex items-center gap-2">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Reading resume skills and experience...
+            </div>
+          )}
+
+          {extractedProfile && selectedResumeId && !extracting && (
+            <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-2">
+              <div className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
+                <CheckCircle2 className="h-4 w-4" />
+                Resume ready: {selectedResume?.name}
+              </div>
+              {extractedProfile.technical_skills &&
+                extractedProfile.technical_skills.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {extractedProfile.technical_skills.slice(0, 12).map((s) => (
+                      <span
+                        key={s}
+                        className="text-[11px] px-2 py-0.5 rounded-full bg-background/60 border border-emerald-500/20"
+                      >
+                        {s}
+                      </span>
+                    ))}
+                  </div>
+                )}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between pt-2 gap-3 flex-wrap">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedResumeId(null);
+                setExtractedProfile(null);
+                setStep(2);
+              }}
+              className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-4"
+            >
+              Continue without resume
+            </button>
+            <button
+              type="button"
+              onClick={() => setStep(2)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold"
+            >
+              Continue to Job Details <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* STEP 2: Job Details */}
+      {step === 2 && (
+        <section className="rounded-2xl border border-border bg-card p-6 space-y-5">
+          <div>
+            <h2 className="text-lg font-bold">Job Details &amp; Preferences</h2>
+            <p className="text-xs text-muted-foreground">
+              Tell Alex what role you are targeting so questions match real
+              expectations.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1">
-              <label className="text-xs font-medium">Full Name *</label>
+              <label className="text-xs font-medium">Candidate Name *</label>
               <input
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
+                value={candidateName}
+                onChange={(e) => setCandidateName(e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm"
                 placeholder="e.g. Anil Kumar"
               />
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium">Email Address (Optional)</label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+              <label className="text-xs font-medium">Interview Type</label>
+              <select
+                value={interviewType}
+                onChange={(e) => setInterviewType(e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm"
-                placeholder="anil@example.com"
-              />
+              >
+                {INTERVIEW_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="space-y-1 md:col-span-2">
-              <label className="text-xs font-medium">Target Job Role * (Searchable or Custom)</label>
+              <label className="text-xs font-medium">Target Job Role *</label>
               <input
                 value={roleSearch || targetRole}
                 onChange={(e) => {
@@ -289,7 +647,7 @@ function SetupWizardContent() {
                   setTargetRole(e.target.value);
                 }}
                 className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm"
-                placeholder="Type to search or enter a custom role..."
+                placeholder="e.g. Senior Full Stack Developer"
               />
               <div className="flex flex-wrap gap-1.5 pt-1.5">
                 {filteredRoles.slice(0, 6).map((r) => (
@@ -302,7 +660,7 @@ function SetupWizardContent() {
                     }}
                     className={`text-[11px] px-2.5 py-1 rounded-full border transition-colors ${
                       targetRole === r
-                        ? "border-indigo-500 bg-indigo-500/15 text-indigo-400"
+                        ? "border-violet-500 bg-violet-500/15 text-violet-300"
                         : "border-border text-muted-foreground hover:bg-muted"
                     }`}
                   >
@@ -313,209 +671,62 @@ function SetupWizardContent() {
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium">Total Years of Experience</label>
-              <input
-                type="number"
-                min={0}
-                max={40}
-                step={0.5}
-                value={yearsExp}
-                onChange={(e) => setYearsExp(parseFloat(e.target.value) || 0)}
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Current Designation</label>
-              <input
-                value={designation}
-                onChange={(e) => setDesignation(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Interview Difficulty</label>
+              <label className="text-xs font-medium">Difficulty</label>
               <select
                 value={difficulty}
                 onChange={(e) => setDifficulty(e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm"
               >
                 {DIFFICULTIES.map((d) => (
-                  <option key={d} value={d}>{d}</option>
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
                 ))}
               </select>
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium">Interview Duration</label>
+              <label className="text-xs font-medium">Duration</label>
               <select
                 value={duration}
-                onChange={(e) => setDuration(parseInt(e.target.value, 10))}
+                onChange={(e) => setDuration(Number(e.target.value))}
                 className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm"
               >
                 {DURATIONS.map((m) => (
-                  <option key={m} value={m}>{m} minutes</option>
+                  <option key={m} value={m}>
+                    {m} minutes
+                  </option>
                 ))}
               </select>
             </div>
 
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Preferred Language</label>
-              <select
-                value={language}
-                onChange={(e) => setLanguage(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm"
-              >
-                <option value="English">English</option>
-                <option value="English (Indian Accent Friendly)">English (Indian Accent Friendly)</option>
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Secondary Skills (comma-separated)</label>
-              <input
-                value={secondarySkillsText}
-                onChange={(e) => setSecondarySkillsText(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end pt-2">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={async () => {
-                const id = await ensureCreatedOrUpdated();
-                if (id) setStep(2);
-              }}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold disabled:opacity-50"
-            >
-              {saving ? "Saving..." : "Continue to Resume Analysis"} <ArrowRight className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* STEP 2: Resume & JD Upload */}
-      {step === 2 && (
-        <div className="rounded-2xl border border-border bg-card p-6 space-y-5">
-          <div>
-            <h1 className="text-xl font-bold">CV &amp; Job Description Analysis</h1>
-            <p className="text-xs text-muted-foreground">
-              Upload your PDF or DOCX resume (max 10 MB). Extracted locally—never sent to external APIs.
-            </p>
-          </div>
-
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragOver(true);
-            }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragOver(false);
-              const f = e.dataTransfer.files?.[0];
-              if (f) handleResumeUpload(f);
-            }}
-            className={`rounded-xl border-2 border-dashed p-6 text-center space-y-3 transition-colors ${
-              dragOver ? "border-indigo-500 bg-indigo-500/10" : "border-border bg-muted/20"
-            }`}
-          >
-            <Upload className="h-8 w-8 mx-auto text-indigo-400" />
-            <div className="text-sm font-medium">
-              {uploading
-                ? "Analyzing resume locally..."
-                : resumeFilename
-                ? `Uploaded: ${resumeFilename}`
-                : "Drag and drop your PDF or DOCX resume here"}
-            </div>
-            <label className="inline-block px-4 py-2 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium cursor-pointer">
-              Choose PDF / DOCX File
-              <input
-                type="file"
-                accept=".pdf,.docx"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) handleResumeUpload(f);
-                }}
-              />
-            </label>
-          </div>
-
-          {resumeBanner && (
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-400 flex items-center gap-2">
-              <Sparkles className="h-4 w-4 shrink-0" />
-              <span>{resumeBanner}</span>
-            </div>
-          )}
-
-          {/* Extracted & Selectable Skills Chips */}
-          <div className="space-y-2">
-            <label className="text-xs font-medium">Confirmed Technical Skills (Click to toggle)</label>
-            <div className="flex flex-wrap gap-2">
-              {Array.from(
-                new Set([
-                  ...primarySkills,
-                  ...(extracted.technical_skills || []),
-                  "React.js",
-                  "Next.js",
-                  "TypeScript",
-                  "Node.js",
-                  "MongoDB",
-                  "AWS",
-                  "Docker",
-                  "FastAPI",
-                ])
-              ).map((sk) => {
-                const selected = primarySkills.includes(sk);
-                return (
-                  <button
-                    key={sk}
-                    type="button"
-                    onClick={() => toggleSkillChip(sk)}
-                    className={`px-3 py-1 rounded-full text-xs border transition-colors ${
-                      selected
-                        ? "border-indigo-500 bg-indigo-500/20 text-indigo-300 font-medium"
-                        : "border-border text-muted-foreground hover:bg-muted"
-                    }`}
-                  >
-                    {sk}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {Array.isArray(extracted.projects) && extracted.projects.length > 0 && (
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Extracted Projects (Editable)</label>
+            <div className="space-y-1 md:col-span-2">
+              <label className="text-xs font-medium">
+                Job Description (Optional)
+              </label>
               <textarea
-                rows={3}
-                value={(extracted.projects || []).join("\n")}
-                onChange={(e) =>
-                  setExtracted((prev) => ({
-                    ...prev,
-                    projects: e.target.value.split("\n").map((s) => s.trim()).filter(Boolean),
-                  }))
-                }
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs"
+                rows={4}
+                value={jobDescription}
+                onChange={(e) => setJobDescription(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm"
+                placeholder="Paste the job description to tailor questions even more closely..."
               />
             </div>
-          )}
 
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Job Description (Optional)</label>
-            <textarea
-              rows={3}
-              value={jobDescription}
-              onChange={(e) => setJobDescription(e.target.value)}
-              placeholder="Paste the job description to tailor role-specific questions..."
-              className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs"
-            />
+            <label className="md:col-span-2 flex items-center gap-2.5 p-3 rounded-xl border border-border bg-muted/20 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={focusMode === "strict"}
+                onChange={(e) =>
+                  setFocusMode(e.target.checked ? "strict" : "practice")
+                }
+              />
+              <ShieldCheck className="h-4 w-4 text-violet-400 shrink-0" />
+              <span>
+                <strong>Strict Interview Mode</strong> — requires camera and
+                screen sharing like a real proctored interview.
+              </span>
+            </label>
           </div>
 
           <div className="flex items-center justify-between pt-2">
@@ -528,132 +739,166 @@ function SetupWizardContent() {
             </button>
             <button
               type="button"
-              disabled={saving}
-              onClick={async () => {
-                const id = await ensureCreatedOrUpdated();
-                if (id) setStep(3);
+              disabled={!candidateName.trim() || !targetRole.trim()}
+              onClick={() => {
+                setWorkflowState("DETAILS_COMPLETED");
+                void runPreparation();
               }}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-sm font-semibold"
             >
-              Continue to Configuration <ArrowRight className="h-4 w-4" />
+              Prepare AI Interview <Sparkles className="h-4 w-4" />
             </button>
           </div>
-        </div>
+        </section>
       )}
 
-      {/* STEP 3: Interview Configuration */}
+      {/* STEP 3: AI Preparation */}
       {step === 3 && (
-        <div className="rounded-2xl border border-border bg-card p-6 space-y-5">
-          <div>
-            <h1 className="text-xl font-bold">Interview Configuration</h1>
-            <p className="text-xs text-muted-foreground">
-              Choose Practice Mode or Strict Mock Interview Mode and review your 6-section plan.
-            </p>
+        <section className="rounded-2xl border border-border bg-card p-8 text-center space-y-5">
+          {workflowState === "FAILED" ? (
+            <>
+              <div className="text-rose-400 font-semibold">
+                Interview preparation encountered an issue
+              </div>
+              <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                {error || "Check your local AI services and try again."}
+              </p>
+              <div className="flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="px-4 py-2 rounded-xl border border-border text-xs font-medium hover:bg-muted"
+                >
+                  Edit Details
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void runPreparation()}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" /> Retry Preparation
+                </button>
+                {interviewId && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      router.push(`/ai-interview/device-check?id=${interviewId}`)
+                    }
+                    className="px-4 py-2 rounded-xl border border-violet-500/40 text-violet-300 text-xs font-medium"
+                  >
+                    Continue to Device Check
+                  </button>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <Loader2 className="h-10 w-10 mx-auto text-violet-400 animate-spin" />
+              <div className="space-y-1">
+                <h2 className="text-lg font-bold">
+                  Preparing your personalized interview
+                </h2>
+                <p className="text-xs text-muted-foreground">{prepStage}</p>
+              </div>
+              <div className="max-w-sm mx-auto h-2 rounded-full bg-muted overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-violet-500 to-indigo-500 transition-all duration-500"
+                  style={{ width: `${prepProgress}%` }}
+                />
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      {/* STEP 4: Ready to Start */}
+      {step === 4 && interviewId && (
+        <section className="rounded-2xl border border-border bg-card p-6 space-y-5">
+          <div className="flex items-start justify-between gap-4 flex-wrap">
+            <div className="space-y-1">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
+                <CheckCircle2 className="h-4 w-4" /> Interview Ready
+              </span>
+              <h2 className="text-xl font-bold">{targetRole}</h2>
+              <p className="text-xs text-muted-foreground">
+                {interviewType} • {difficulty} • {duration} minutes •{" "}
+                {focusMode === "strict" ? "Strict Mode" : "Practice Mode"}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Clock className="h-4 w-4 text-violet-400" />
+              {plan?.total_core_questions || "Tailored"} core questions
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Interview Type</label>
-              <select
-                value={interviewType}
-                onChange={(e) => setInterviewType(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm"
-              >
-                {INTERVIEW_TYPES.map((t) => (
-                  <option key={t} value={t}>{t}</option>
-                ))}
-              </select>
+          <div className="grid sm:grid-cols-2 gap-3 text-xs">
+            <div className="p-3.5 rounded-xl border border-border bg-muted/20">
+              <div className="text-muted-foreground mb-1">Candidate</div>
+              <div className="font-semibold">{candidateName}</div>
             </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Interview Focus Mode</label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setFocusMode("practice")}
-                  className={`p-3 rounded-xl border text-left text-xs ${
-                    focusMode === "practice"
-                      ? "border-indigo-500 bg-indigo-500/15"
-                      : "border-border hover:bg-muted"
-                  }`}
-                >
-                  <div className="font-semibold">Practice Mode</div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">
-                    Camera &amp; screen share optional, flexible fullscreen
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFocusMode("strict")}
-                  className={`p-3 rounded-xl border text-left text-xs ${
-                    focusMode === "strict"
-                      ? "border-violet-500 bg-violet-500/15"
-                      : "border-border hover:bg-muted"
-                  }`}
-                >
-                  <div className="font-semibold flex items-center gap-1">
-                    <ShieldCheck className="h-3.5 w-3.5 text-violet-400" /> Strict Mock
-                  </div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">
-                    Camera, mic, screen share &amp; fullscreen required
-                  </div>
-                </button>
+            <div className="p-3.5 rounded-xl border border-border bg-muted/20">
+              <div className="text-muted-foreground mb-1">Resume Attached</div>
+              <div className="font-semibold truncate">
+                {selectedResume?.name || "None (Role-based interview)"}
               </div>
             </div>
           </div>
 
-          {/* 6-Section Interview Plan Preview */}
-          <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-2.5">
-            <div className="flex items-center justify-between text-xs font-semibold">
-              <span className="flex items-center gap-1.5">
-                <FileText className="h-3.5 w-3.5 text-indigo-400" /> Personalized 6-Section Plan
-              </span>
-              <span className="text-indigo-400">
-                ~{plan.total_core_questions ?? 12} core questions • {duration} min
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {(plan.sections || []).map((sec: any) => (
-                <div key={sec.index} className="rounded-lg border border-border bg-card p-2.5 text-xs">
-                  <div className="font-medium">
-                    {sec.index + 1}. {sec.name} ({sec.planned_questions} Qs)
+          {plan?.sections && plan.sections.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Planned Interview Sections
+              </h3>
+              <div className="grid sm:grid-cols-2 gap-2">
+                {plan.sections.map((sec) => (
+                  <div
+                    key={sec.index}
+                    className="p-3 rounded-xl border border-border text-xs flex items-center justify-between gap-2"
+                  >
+                    <span className="font-medium">{sec.name}</span>
+                    <span className="text-muted-foreground shrink-0">
+                      {sec.planned_questions} q
+                    </span>
                   </div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">{sec.focus}</div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
-          <div className="flex items-center justify-between pt-2">
-            <button
-              type="button"
-              onClick={() => setStep(2)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-border text-xs font-medium hover:bg-muted"
+          <div className="flex items-center justify-between pt-2 gap-3 flex-wrap">
+            <Link
+              href="/ai-interview?tab=3"
+              className="px-4 py-2 rounded-xl border border-border text-xs font-medium hover:bg-muted"
             >
-              <ArrowLeft className="h-3.5 w-3.5" /> Back
-            </button>
+              Save for Later
+            </Link>
             <button
               type="button"
-              disabled={saving}
-              onClick={async () => {
-                const id = await ensureCreatedOrUpdated();
-                if (id) router.push(`/ai-interview/device-check?id=${id}`);
+              onClick={() => {
+                setWorkflowState("STARTING");
+                router.push(`/ai-interview/device-check?id=${interviewId}`);
               }}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-sm font-semibold"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-sm font-semibold shadow-lg"
             >
-              Proceed to Device Check <ArrowRight className="h-4 w-4" />
+              Start AI Interview <ArrowRight className="h-4 w-4" />
             </button>
           </div>
-        </div>
+        </section>
       )}
     </div>
   );
 }
 
-export default function AIInterviewSetupPage() {
+export default function SetupWizardPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-sm text-muted-foreground">Loading interview setup...</div>}>
-      <SetupWizardContent />
+    <Suspense
+      fallback={
+        <div className="p-8 text-sm text-muted-foreground">
+          Loading interview setup...
+        </div>
+      }
+    >
+      <InterviewWizardContent />
     </Suspense>
   );
 }

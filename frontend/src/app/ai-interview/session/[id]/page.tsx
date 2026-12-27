@@ -20,7 +20,11 @@ import {
 } from "lucide-react";
 import { API_BASE, WS_BASE } from "@/lib/api";
 import { audioSessionManager } from "@/lib/audioSessionManager";
-import { AIInterviewItem, InterviewProgress, interviewMediaBridge } from "@/lib/aiInterviewTypes";
+import {
+  AIInterviewItem,
+  InterviewProgress,
+  interviewMediaBridge,
+} from "@/lib/aiInterviewTypes";
 import { SpeechCaptionSyncManager } from "@/lib/speechCaptionSync";
 
 export default function LiveAIInterviewRoom() {
@@ -30,11 +34,18 @@ export default function LiveAIInterviewRoom() {
 
   const [interview, setInterview] = useState<AIInterviewItem | null>(null);
   const [progress, setProgress] = useState<InterviewProgress | null>(null);
-  const [statusLabel, setStatusLabel] = useState("Connecting to interviewer...");
+  const [statusLabel, setStatusLabel] = useState(
+    "Connecting to interviewer...",
+  );
   const [interviewState, setInterviewState] = useState("INITIALIZING");
-  const [displayedQuestion, setDisplayedQuestion] = useState("Preparing your first question...");
+  const [displayedQuestion, setDisplayedQuestion] = useState(
+    "Preparing your first question...",
+  );
   const [showCaptions, setShowCaptions] = useState(true);
 
+  const [connected, setConnected] = useState(false);
+  const avatar = useRef<HTMLDivElement>(null);
+  const lastSpeech = useRef(0);
   const [muted, setMuted] = useState(false);
   const [paused, setPaused] = useState(false);
   const [timerStarted, setTimerStarted] = useState(false);
@@ -71,20 +82,25 @@ export default function LiveAIInterviewRoom() {
   const firstAudioReceivedRef = useRef(false);
   const focusModeRef = useRef<"practice" | "strict">("practice");
 
-  const [diagnostics, setDiagnostics] = useState(process.env.NODE_ENV === "development");
+  const [diagnostics, setDiagnostics] = useState(false);
   const [contextState, setContextState] = useState<string>("pending");
   const [timeline, setTimeline] = useState<Record<string, string>>({});
   const mark = useCallback((key: string, value = "PASS") => {
-    setTimeline(prev => prev[key] === value ? prev : { ...prev, [key]: value });
+    setTimeline((prev) =>
+      prev[key] === value ? prev : { ...prev, [key]: value },
+    );
   }, []);
-  const logDiag = useCallback((stage: string, detail?: Record<string, unknown>) => {
-    console.info("[AI_INTERVIEW_DIAG]", {
-      interviewId,
-      stage,
-      wsState: wsRef.current?.readyState ?? -1,
-      ...detail,
-    });
-  }, [interviewId]);
+  const logDiag = useCallback(
+    (stage: string, detail?: Record<string, unknown>) => {
+      console.info("[AI_INTERVIEW_DIAG]", {
+        interviewId,
+        stage,
+        wsState: wsRef.current?.readyState ?? -1,
+        ...detail,
+      });
+    },
+    [interviewId],
+  );
 
   const stopAllPlayback = useCallback(() => {
     nextPlayTimeRef.current = 0;
@@ -101,17 +117,28 @@ export default function LiveAIInterviewRoom() {
   }, []);
 
   const recordFocusEvent = useCallback(
-    async (eventType: string, detail: string, countsAsInterruption: boolean) => {
+    async (
+      eventType: string,
+      detail: string,
+      countsAsInterruption: boolean,
+    ) => {
       const now = Date.now();
       if (now - lastFocusEventRef.current < 800) return;
       lastFocusEventRef.current = now;
-      await backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/events`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ event_type: eventType, detail, counts_as_interruption: countsAsInterruption }),
-      }).catch(() => {});
+      await backendFetch(
+        `${API_BASE}/api/v1/interviews/${interviewId}/events`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            event_type: eventType,
+            detail,
+            counts_as_interruption: countsAsInterruption,
+          }),
+        },
+      ).catch(() => {});
     },
-    [interviewId]
+    [interviewId],
   );
 
   const cleanupAllMedia = useCallback(async () => {
@@ -138,28 +165,49 @@ export default function LiveAIInterviewRoom() {
 
   const connectInterviewWebSocket = useCallback(() => {
     wsRef.current?.close();
+    stopAllPlayback();
+    activeTurnIdRef.current = 0;
+    setConnected(false);
     setStartupError(null);
     setStatusLabel("Connecting to interviewer...");
     logDiag("ws_connecting");
 
-    const ws = new WebSocket(`${WS_BASE}/ws/interviews/${interviewId}?audio=binary`);
+    const ws = new WebSocket(
+      `${WS_BASE}/ws/interviews/${interviewId}?audio=binary`,
+    );
     ws.binaryType = "arraybuffer";
     let metadata: Record<string, unknown> | null = null;
+    const seen = new Set<string>();
+    let completeText = "";
+    const openedAt = performance.now();
     let received = 0;
     let generation = "";
     let complete = false;
     let failed = false;
     const finishPlayback = () => {
-      if (!complete || activeSourcesRef.current.size || ws !== wsRef.current || ws.readyState !== WebSocket.OPEN) return;
+      if (
+        !complete ||
+        activeSourcesRef.current.size ||
+        ws !== wsRef.current ||
+        ws.readyState !== WebSocket.OPEN
+      )
+        return;
       complete = false;
       nextPlayTimeRef.current = 0;
-      ws.send(JSON.stringify({ type: "ai_playback_ended", generation_id: generation }));
+      ws.send(
+        JSON.stringify({
+          type: "ai_playback_ended",
+          generation_id: generation,
+        }),
+      );
       captionSyncRef.current.markPlaybackCompleted();
+      if (completeText) setDisplayedQuestion(completeText);
     };
     wsRef.current = ws;
     audioSessionManager.registerWebSocket(ws);
 
     ws.onopen = () => {
+      setConnected(true);
       mark("WebSocket connected");
       logDiag("ws_open");
     };
@@ -168,16 +216,23 @@ export default function LiveAIInterviewRoom() {
       if (ws !== wsRef.current) return;
       mark("WebSocket connected", "FAIL");
       logDiag("ws_error");
-      setStartupError("WebSocket connection error. Verify the FastAPI backend is running on port 8000.");
+      setStartupError(
+        "WebSocket connection error. Verify the FastAPI backend is running on port 8000.",
+      );
     };
 
     ws.onclose = () => {
       if (ws !== wsRef.current) return;
+      setConnected(false);
+      stopAllPlayback();
       logDiag("ws_closed");
       if (!intentionalEndRef.current) {
         mark("WebSocket connected", "FAIL");
         setTimerStarted(false);
-        setStartupError(prev => prev || "Connection lost. Reload to resume the current question.");
+        setStartupError(
+          (prev) =>
+            prev || "Connection lost. Reload to resume the current question.",
+        );
       }
     };
 
@@ -187,13 +242,18 @@ export default function LiveAIInterviewRoom() {
       const msg = binary ? metadata : JSON.parse(ev.data);
       if (!msg) return setStartupError("WAV frame received without metadata");
       if (binary) metadata = null;
-      if (msg.type === "ai_audio_chunk" && !binary && msg.audio_base64 === null) {
+      if (
+        msg.type === "ai_audio_chunk" &&
+        !binary &&
+        msg.audio_base64 === null
+      ) {
         metadata = msg;
         return;
       }
       if (msg.type === "opening_question") mark("Opening question created");
       if (msg.type === "tts_started") mark("TTS started");
-      if (msg.state === "WAITING_FOR_CANDIDATE" && workletRef.current) mark("Candidate listening");
+      if (msg.state === "WAITING_FOR_CANDIDATE" && workletRef.current)
+        mark("Candidate listening");
       if (msg.type === "ready") {
         mark("Session initialized");
         logDiag("session_ready");
@@ -204,8 +264,8 @@ export default function LiveAIInterviewRoom() {
         setInterviewState(msg.state);
         if (msg.status_label) setStatusLabel(msg.status_label);
       } else if (msg.type === "resume_question") {
-        ws.send(JSON.stringify({type:"repeat_question"}));
-      } else if(msg.type==="plan_complete"){
+        ws.send(JSON.stringify({ type: "repeat_question" }));
+      } else if (msg.type === "plan_complete") {
         setProgress(msg.progress);
         void handleEndInterview();
         if (msg.progress) setProgress(msg.progress);
@@ -214,20 +274,31 @@ export default function LiveAIInterviewRoom() {
         stopAllPlayback();
         captionSyncRef.current.reset();
       } else if (msg.type === "error") {
-        mark(msg.message?.includes("TTS") ? "TTS completed" : "Interviewer", "FAIL");
+        mark(
+          msg.message?.includes("TTS") ? "TTS completed" : "Interviewer",
+          "FAIL",
+        );
         logDiag("backend_error", { message: msg.message });
         setStartupError(msg.message || "Interviewer AI error occurred.");
       } else if (msg.type === "ai_audio_chunk") {
+        const key = msg.generation_id + ":" + msg.seq;
+        if (seen.has(key)) return;
+        seen.add(key);
         const turnId = Number(msg.turn_id ?? 0);
         if (turnId < activeTurnIdRef.current) return;
         if (turnId > activeTurnIdRef.current) {
           stopAllPlayback();
-          captionSyncRef.current.reset(String(msg.generationId || ""), msg.questionId || turnId);
+          captionSyncRef.current.reset(
+            String(msg.generationId || ""),
+            msg.questionId || turnId,
+          );
           activeTurnIdRef.current = turnId;
         }
 
         if (msg.seq === 0) {
           complete = false;
+          failed = false;
+          completeText = "";
           generation = msg.generation_id;
           received = 0;
         }
@@ -236,27 +307,58 @@ export default function LiveAIInterviewRoom() {
         if (!firstAudioReceivedRef.current) {
           firstAudioReceivedRef.current = true;
           setStartupError(null);
-          logDiag("first_audio_chunk", { questionId: msg.questionId, seq: msg.seq });
+          logDiag("first_audio_chunk", {
+            questionId: msg.questionId,
+            seq: msg.seq,
+          });
         }
 
         const audioCtx = audioCtxRef.current;
         try {
           if (!audioCtx) throw new Error("Missing AudioContext");
-          const bytes = binary ? new Uint8Array(ev.data)
-            : Uint8Array.from(atob(msg.audio_base64), c => c.charCodeAt(0));
-          if (bytes.byteLength <= 44 || (binary && bytes.byteLength !== msg.audio_bytes))
+          const bytes = binary
+            ? new Uint8Array(ev.data)
+            : Uint8Array.from(atob(msg.audio_base64), (c) => c.charCodeAt(0));
+          if (
+            bytes.byteLength <= 44 ||
+            (binary && bytes.byteLength !== msg.audio_bytes)
+          )
             throw new Error("Invalid WAV frame length");
           const view = new DataView(bytes.buffer);
           const sr = view.getUint32(24, true) || 24000;
           const numSamples = Math.floor((bytes.byteLength - 44) / 2);
           const buf = audioCtx.createBuffer(1, numSamples, sr);
           const ch = buf.getChannelData(0);
-          for (let i = 0; i < numSamples; i++) ch[i] = view.getInt16(44 + i * 2, true) / 32768.0;
+          for (let i = 0; i < numSamples; i++)
+            ch[i] = view.getInt16(44 + i * 2, true) / 32768.0;
 
           const srcNode = audioCtx.createBufferSource();
           srcNode.buffer = buf;
-          srcNode.connect(audioCtx.destination);
-          const startAt = Math.max(audioCtx.currentTime, nextPlayTimeRef.current);
+          const meter = audioCtx.createAnalyser();
+          meter.fftSize = 256;
+          srcNode.connect(meter);
+          meter.connect(audioCtx.destination);
+          const samples = new Uint8Array(meter.fftSize);
+          function pulse() {
+            if (!activeSourcesRef.current.has(srcNode)) {
+              meter.disconnect();
+              if (avatar.current && !activeSourcesRef.current.size)
+                avatar.current.style.transform = "";
+              return;
+            }
+            meter.getByteTimeDomainData(samples);
+            if (avatar.current && audioCtx && audioCtx.currentTime >= startAt)
+              avatar.current.style.transform =
+                "scale(" +
+                (1 + Math.min(0.22, (Math.max(...samples) - 128) / 380)) +
+                ")";
+            requestAnimationFrame(pulse);
+          }
+          requestAnimationFrame(pulse);
+          const startAt = Math.max(
+            audioCtx.currentTime,
+            nextPlayTimeRef.current,
+          );
           nextPlayTimeRef.current = startAt + buf.duration;
           activeSourcesRef.current.add(srcNode);
 
@@ -268,6 +370,15 @@ export default function LiveAIInterviewRoom() {
           const started = () => {
             if (audioCtx.state !== "running") return;
             audioCtx.removeEventListener("statechange", started);
+            if (msg.seq === 0) {
+              const elapsed =
+                performance.now() - (lastSpeech.current || openedAt);
+              performance.measure("studio-question-playback", {
+                start: performance.now() - elapsed,
+                end: performance.now(),
+              });
+              lastSpeech.current = 0;
+            }
             setTimerStarted(true);
             mark("Playback started");
           };
@@ -288,9 +399,8 @@ export default function LiveAIInterviewRoom() {
               startAudioTime: startAt,
             });
           } catch {
-            if (msg.text) setDisplayedQuestion(String(msg.text));
+            logDiag("caption_timing_unavailable");
           }
-
         } catch (err) {
           mark("Playback started", "FAIL");
           failed = true;
@@ -298,14 +408,18 @@ export default function LiveAIInterviewRoom() {
           complete = false;
           generation = "";
           logDiag("audio_decode_error", { err: String(err) });
-          if (msg.text) setDisplayedQuestion(String(msg.text));
+          stopAllPlayback();
         }
-      } else if (msg.type === "ai_complete" && msg.generation_id === generation) {
+      } else if (
+        msg.type === "ai_complete" &&
+        msg.generation_id === generation
+      ) {
         mark("TTS completed");
         mark("Audio bytes", String(msg.audio_bytes));
         mark("Chunks transmitted", String(msg.chunks));
+        completeText = msg.question_text || "";
         complete = !failed;
-        failed=false;
+        failed = false;
         finishPlayback();
         if (msg.progress) setProgress(msg.progress);
       }
@@ -315,7 +429,8 @@ export default function LiveAIInterviewRoom() {
   // Single authoritative initialization effect (stable deps prevent StrictMode teardown races)
   useEffect(() => {
     let mounted = true;
-    if (localStorage.getItem("interviewDiagnostics") === "1") setDiagnostics(true);
+    if (localStorage.getItem("interviewDiagnostics") === "1")
+      setDiagnostics(true);
     intentionalEndRef.current = false;
 
     if (!document.fullscreenElement) {
@@ -332,9 +447,11 @@ export default function LiveAIInterviewRoom() {
         focusModeRef.current = data.focus_mode;
         if (!firstAudioReceivedRef.current) setProgress(data.progress);
         elapsedRef.current = data.progress?.elapsed_seconds || 0;
-        setRemainingSec(data.progress?.remaining_seconds ?? data.duration_minutes * 60);
+        setRemainingSec(
+          data.progress?.remaining_seconds ?? data.duration_minutes * 60,
+        );
       })
-      .catch(err => mark("Session created", "FAIL " + String(err)));
+      .catch((err) => mark("Session created", "FAIL " + String(err)));
 
     if (interviewMediaBridge.screenStream) {
       const sTrack = interviewMediaBridge.screenStream.getVideoTracks()[0];
@@ -345,19 +462,26 @@ export default function LiveAIInterviewRoom() {
           setScreenWarning(true);
           setPaused(true);
           wsRef.current?.send(JSON.stringify({ type: "pause" }));
-          recordFocusEvent("screen_share_stopped", "Candidate stopped screen sharing.", true);
+          recordFocusEvent(
+            "screen_share_stopped",
+            "Candidate stopped screen sharing.",
+            true,
+          );
         };
       }
     }
 
     const prepareAudio = () => {
-      const ctx = audioCtxRef.current ?? interviewMediaBridge.playbackContext ?? new AudioContext();
+      const ctx =
+        audioCtxRef.current ??
+        interviewMediaBridge.playbackContext ??
+        new AudioContext();
       interviewMediaBridge.playbackContext = null;
       audioCtxRef.current = ctx;
       ctx.onstatechange = () => setContextState(ctx.state);
       setContextState(ctx.state);
       if (ctx.state === "suspended") void ctx.resume().catch(console.error);
-      captionSyncRef.current.bind(ctx, text => {
+      captionSyncRef.current.bind(ctx, (text) => {
         if (text) {
           setDisplayedQuestion(text);
           mark("Captions started");
@@ -372,26 +496,34 @@ export default function LiveAIInterviewRoom() {
         if (!mounted) return;
         const verified = interviewMediaBridge.verifiedStream;
         interviewMediaBridge.verifiedStream = null;
-        const live = verified?.getAudioTracks().some(track => track.readyState === "live");
-        if (!live) verified?.getTracks().forEach(track => track.stop());
-        const stream = verified && live ? verified : await navigator.mediaDevices.getUserMedia({
-          video:
-            interviewMediaBridge.cameraEnabled
-              ? interviewMediaBridge.selectedCameraId !== "default"
-                ? { deviceId: { exact: interviewMediaBridge.selectedCameraId } }
-                : true
-              : false,
-          audio: {
-            deviceId:
-              interviewMediaBridge.selectedMicId !== "default"
-                ? { exact: interviewMediaBridge.selectedMicId }
-                : undefined,
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-            channelCount: 1,
-          },
-        });
+        const live = verified
+          ?.getAudioTracks()
+          .some((track) => track.readyState === "live");
+        if (!live) verified?.getTracks().forEach((track) => track.stop());
+        const stream =
+          verified && live
+            ? verified
+            : await navigator.mediaDevices.getUserMedia({
+                video: interviewMediaBridge.cameraEnabled
+                  ? interviewMediaBridge.selectedCameraId !== "default"
+                    ? {
+                        deviceId: {
+                          exact: interviewMediaBridge.selectedCameraId,
+                        },
+                      }
+                    : true
+                  : false,
+                audio: {
+                  deviceId:
+                    interviewMediaBridge.selectedMicId !== "default"
+                      ? { exact: interviewMediaBridge.selectedMicId }
+                      : undefined,
+                  echoCancellation: true,
+                  noiseSuppression: true,
+                  autoGainControl: true,
+                  channelCount: 1,
+                },
+              });
         if (!mounted) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -402,26 +534,53 @@ export default function LiveAIInterviewRoom() {
         const vTrack = stream.getVideoTracks()[0];
         if (vTrack) {
           setCamActive(true);
-          if (videoRef.current) videoRef.current.srcObject = new MediaStream([vTrack]);
+          if (videoRef.current) {
+            videoRef.current.srcObject = new MediaStream([vTrack]);
+            void videoRef.current.play().catch(() => setCamActive(false));
+          }
           vTrack.onended = () => {
             setCamActive(false);
-            recordFocusEvent("camera_disconnected", "Camera track ended.", false);
+            recordFocusEvent(
+              "camera_disconnected",
+              "Camera track ended.",
+              false,
+            );
           };
         }
 
         const audioCtx = prepareAudio();
 
-        const src = audioCtx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
+        stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+          if (mounted && !intentionalEndRef.current) {
+            setMuted(true);
+            setTimerStarted(false);
+            setStartupError(
+              "Microphone disconnected. Reconnect the device and reload to continue.",
+            );
+            wsRef.current?.send(JSON.stringify({ type: "mute" }));
+          }
+        });
+        const src = audioCtx.createMediaStreamSource(
+          new MediaStream(stream.getAudioTracks()),
+        );
         await audioCtx.audioWorklet.addModule("/audio-processor.js");
         if (!mounted) return;
-        const worklet = new AudioWorkletNode(audioCtx, "flexspeak-audio-processor");
+        const worklet = new AudioWorkletNode(
+          audioCtx,
+          "flexspeak-audio-processor",
+        );
         workletRef.current = worklet;
         audioSessionManager.registerWorklet(worklet);
         const silent = audioCtx.createGain();
         silent.gain.value = 0;
 
         worklet.port.onmessage = (e) => {
-          const { pcm16, rawRms } = e.data as { pcm16: ArrayBuffer; rawRms: number };
+          const { pcm16, rawRms } = e.data as {
+            pcm16: ArrayBuffer;
+            rawRms: number;
+          };
+          if (activeSourcesRef.current.size) return;
+          if (rawRms > 0.025) lastSpeech.current = performance.now();
           setMicLevel(Math.min(1, rawRms * 15));
           if (wsRef.current?.readyState === WebSocket.OPEN) {
             wsRef.current.send(pcm16);
@@ -445,7 +604,8 @@ export default function LiveAIInterviewRoom() {
 
     return () => {
       mounted = false;
-      if (audioCtxRef.current || mediaStreamRef.current || wsRef.current) void cleanupAllMedia();
+      if (audioCtxRef.current || mediaStreamRef.current || wsRef.current)
+        void cleanupAllMedia();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [interviewId]);
@@ -456,8 +616,16 @@ export default function LiveAIInterviewRoom() {
     const t = setInterval(() => {
       elapsedRef.current += 1;
       setRemainingSec((r) => Math.max(0, r - 1));
-      if (elapsedRef.current % 10 === 0 && wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: "sync_timer", elapsed_seconds: elapsedRef.current }));
+      if (
+        elapsedRef.current % 10 === 0 &&
+        wsRef.current?.readyState === WebSocket.OPEN
+      ) {
+        wsRef.current.send(
+          JSON.stringify({
+            type: "sync_timer",
+            elapsed_seconds: elapsedRef.current,
+          }),
+        );
       }
     }, 1000);
     return () => clearInterval(t);
@@ -470,22 +638,43 @@ export default function LiveAIInterviewRoom() {
       if (fs) {
         setNeedsFullscreenEntry(false);
         setFullscreenError(null);
-      } else if (!intentionalEndRef.current && focusModeRef.current === "strict") {
-        setFocusWarning("Interview paused. Please return to fullscreen to continue your interview.");
+      } else if (
+        !intentionalEndRef.current &&
+        focusModeRef.current === "strict"
+      ) {
+        setFocusWarning(
+          "Interview paused. Please return to fullscreen to continue your interview.",
+        );
         setPaused(true);
         wsRef.current?.send(JSON.stringify({ type: "pause" }));
-        recordFocusEvent("fullscreen_exit", "Exited fullscreen during strict interview.", true);
+        recordFocusEvent(
+          "fullscreen_exit",
+          "Exited fullscreen during strict interview.",
+          true,
+        );
       }
     };
     const onFsError = () => {
-      setFullscreenError("Browser blocked fullscreen request. Please click Enter Fullscreen again.");
+      setFullscreenError(
+        "Browser blocked fullscreen request. Please click Enter Fullscreen again.",
+      );
     };
     const onVisChange = () => {
-      if (document.hidden && !intentionalEndRef.current && focusModeRef.current === "strict") {
-        setFocusWarning("Interview paused. Please return to fullscreen to continue your interview.");
+      if (
+        document.hidden &&
+        !intentionalEndRef.current &&
+        focusModeRef.current === "strict"
+      ) {
+        setFocusWarning(
+          "Interview paused. Please return to fullscreen to continue your interview.",
+        );
         setPaused(true);
         wsRef.current?.send(JSON.stringify({ type: "pause" }));
-        recordFocusEvent("tab_switch", "Switched browser tab during strict interview.", true);
+        recordFocusEvent(
+          "tab_switch",
+          "Switched browser tab during strict interview.",
+          true,
+        );
       }
     };
     document.addEventListener("fullscreenchange", onFsChange);
@@ -509,19 +698,30 @@ export default function LiveAIInterviewRoom() {
       }
       setNeedsFullscreenEntry(false);
     } catch {
-      setFullscreenError("Could not enter fullscreen automatically. Please allow fullscreen in your browser.");
+      setFullscreenError(
+        "Could not enter fullscreen automatically. Please allow fullscreen in your browser.",
+      );
     }
   };
 
   const handleEndInterview = async () => {
+    if (intentionalEndRef.current) return;
+    setTimerStarted(false);
+    setStatusLabel("Preparing practice feedback…");
     await cleanupAllMedia();
-    await backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/complete?elapsed_seconds=${elapsedRef.current}`, { method: "POST" });
+    await backendFetch(
+      `${API_BASE}/api/v1/interviews/${interviewId}/complete?elapsed_seconds=${elapsedRef.current}`,
+      { method: "POST" },
+    );
     router.push(`/ai-interview/result/${interviewId}`);
   };
 
   const handleReshareScreen = async () => {
     try {
-      const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false,
+      });
       interviewMediaBridge.screenStream = displayStream;
       setScreenActive(true);
       setScreenWarning(false);
@@ -541,9 +741,12 @@ export default function LiveAIInterviewRoom() {
   const openCodingChallenge = async () => {
     setCodingOpen(true);
     if (!challenge) {
-      const res = await backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/coding/generate?language=${codingLang}`, {
-        method: "POST",
-      });
+      const res = await backendFetch(
+        `${API_BASE}/api/v1/interviews/${interviewId}/coding/generate?language=${codingLang}`,
+        {
+          method: "POST",
+        },
+      );
       if (res.ok) {
         const ch = await res.json();
         setChallenge(ch);
@@ -555,19 +758,27 @@ export default function LiveAIInterviewRoom() {
   const submitCode = async () => {
     setSubmittingCode(true);
     try {
-      const res = await backendFetch(`${API_BASE}/api/v1/interviews/${interviewId}/coding/submit`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: codeValue, language: codingLang }),
-      });
+      const res = await backendFetch(
+        `${API_BASE}/api/v1/interviews/${interviewId}/coding/submit`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: codeValue, language: codingLang }),
+        },
+      );
       if (res.ok) setCodeReview(await res.json());
     } finally {
       setSubmittingCode(false);
     }
   };
 
-  const fmtTime = (s: number) => `${Math.floor(s / 60).toString().padStart(2, "0")}:${(s % 60).toString().padStart(2, "0")}`;
-  const isTechnicalRole = (interview?.interview_type || "").toLowerCase().match(/tech|full|front|back|devops|ai|system/);
+  const fmtTime = (s: number) =>
+    `${Math.floor(s / 60)
+      .toString()
+      .padStart(2, "0")}:${(s % 60).toString().padStart(2, "0")}`;
+  const isTechnicalRole = (interview?.interview_type || "")
+    .toLowerCase()
+    .match(/tech|full|front|back|devops|ai|system/);
 
   return (
     <div className="h-screen w-screen flex flex-col bg-background text-foreground overflow-hidden">
@@ -575,20 +786,30 @@ export default function LiveAIInterviewRoom() {
       <header className="h-16 shrink-0 px-5 border-b border-border bg-card flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <div className="rounded-lg dark:bg-white/95 dark:px-2 dark:py-0.5 shrink-0">
-            <img src="/flexspeak-logo.png" alt="FlexSpeak AI" className="h-6 w-auto" />
+            <img
+              src="/speakpro-logo.png"
+              alt="SpeakPro AI"
+              className="h-6 w-auto"
+            />
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-semibold truncate">{interview?.interview_type || "AI Interview"}</div>
-            <div className="text-[11px] text-muted-foreground truncate">{interview?.target_role || "Role"}</div>
+            <div className="text-sm font-semibold truncate">
+              {interview?.interview_type || "AI Interview"}
+            </div>
+            <div className="text-[11px] text-muted-foreground truncate">
+              {interview?.target_role || "Role"}
+            </div>
           </div>
         </div>
 
         <div className="flex items-center gap-3 text-xs shrink-0">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-400 font-medium">
-            <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" /> LIVE
+            <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />{" "}
+            {connected ? "LIVE" : "OFFLINE"}
           </span>
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-border">
-            <Wifi className="h-3 w-3 text-emerald-400" /> Connected
+            <Wifi className="h-3 w-3 text-emerald-400" />{" "}
+            {connected ? "Connected" : "Disconnected"}
           </span>
           <span className="px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-400 font-mono font-semibold">
             {fmtTime(remainingSec)}
@@ -604,11 +825,16 @@ export default function LiveAIInterviewRoom() {
         <div className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-6">
           <div className="max-w-md w-full rounded-2xl border border-indigo-500/40 bg-card p-6 space-y-4 text-center shadow-2xl">
             <Maximize className="h-10 w-10 text-indigo-400 mx-auto" />
-            <h2 className="text-lg font-bold">Enter Fullscreen Interview Mode</h2>
+            <h2 className="text-lg font-bold">
+              Enter Fullscreen Interview Mode
+            </h2>
             <p className="text-sm text-muted-foreground">
-              Click below to activate native fullscreen (hides the taskbar and enables browser audio playback).
+              Click below to activate native fullscreen (hides the taskbar and
+              enables browser audio playback).
             </p>
-            {fullscreenError && <p className="text-xs text-rose-400">{fullscreenError}</p>}
+            {fullscreenError && (
+              <p className="text-xs text-rose-400">{fullscreenError}</p>
+            )}
             <div className="flex gap-3 justify-center pt-1">
               <button
                 type="button"
@@ -683,15 +909,37 @@ export default function LiveAIInterviewRoom() {
 
       {/* Startup Error / Recovery Banner */}
       {contextState === "suspended" && (
-        <button onClick={() => audioCtxRef.current?.resume().catch(err => setStartupError(String(err)))}>Enable Audio</button>
+        <button
+          onClick={() =>
+            audioCtxRef.current
+              ?.resume()
+              .catch((err) => setStartupError(String(err)))
+          }
+        >
+          Enable Audio
+        </button>
       )}
       {diagnostics && (
         <details className="absolute bottom-16 right-3 z-50 bg-black text-white text-xs p-2">
           <summary>Interview diagnostics</summary>
-          {["Session created", "WebSocket connected", "Session initialized", "Opening question created",
-            "TTS started", "TTS completed", "Audio bytes", "Chunks transmitted", "Chunks received",
-            "Playback started", "Captions started", "Candidate listening"].map(key =>
-            <div key={key}>{key} {timeline[key] ?? "pending"}</div>)}
+          {[
+            "Session created",
+            "WebSocket connected",
+            "Session initialized",
+            "Opening question created",
+            "TTS started",
+            "TTS completed",
+            "Audio bytes",
+            "Chunks transmitted",
+            "Chunks received",
+            "Playback started",
+            "Captions started",
+            "Candidate listening",
+          ].map((key) => (
+            <div key={key}>
+              {key} {timeline[key] ?? "pending"}
+            </div>
+          ))}
           <div>AudioContext {contextState}</div>
           {startupError && <div>FAIL {startupError}</div>}
         </details>
@@ -722,7 +970,7 @@ export default function LiveAIInterviewRoom() {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 p-5 overflow-hidden">
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 overflow-y-auto">
         {/* Center Interview Stage */}
         <div className="lg:col-span-8 rounded-2xl border border-border bg-card p-6 flex flex-col justify-between overflow-y-auto">
           {!codingOpen ? (
@@ -733,30 +981,35 @@ export default function LiveAIInterviewRoom() {
                     interviewState === "AI_SPEAKING"
                       ? "bg-emerald-500/15 text-emerald-400"
                       : interviewState === "ANALYZING_ANSWER" ||
-                        interviewState === "GENERATING_FIRST_QUESTION" ||
-                        interviewState === "GENERATING_NEXT_QUESTION"
-                      ? "bg-amber-500/15 text-amber-400"
-                      : "bg-indigo-500/15 text-indigo-400"
+                          interviewState === "GENERATING_FIRST_QUESTION" ||
+                          interviewState === "GENERATING_NEXT_QUESTION"
+                        ? "bg-amber-500/15 text-amber-400"
+                        : "bg-indigo-500/15 text-indigo-400"
                   }`}
                 >
                   {statusLabel}
                 </span>
                 <label className="flex items-center gap-1.5 text-muted-foreground cursor-pointer">
-                  <input type="checkbox" checked={showCaptions} onChange={(e) => setShowCaptions(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={showCaptions}
+                    onChange={(e) => setShowCaptions(e.target.checked)}
+                  />
                   Live Captions
                 </label>
               </div>
 
               <div className="my-auto py-8 flex flex-col items-center text-center space-y-7 max-w-2xl mx-auto">
                 <div
+                  ref={avatar}
                   className={`h-32 w-32 rounded-full flex items-center justify-center shadow-2xl transition-transform duration-150 ${
                     interviewState === "AI_SPEAKING"
                       ? "scale-110 bg-gradient-to-br from-emerald-400 to-teal-600 shadow-emerald-500/25"
                       : interviewState === "ANALYZING_ANSWER" ||
-                        interviewState === "GENERATING_FIRST_QUESTION" ||
-                        interviewState === "GENERATING_NEXT_QUESTION"
-                      ? "bg-gradient-to-br from-amber-400 to-orange-500 shadow-amber-500/25"
-                      : "bg-gradient-to-br from-indigo-500 to-violet-600 shadow-indigo-500/25"
+                          interviewState === "GENERATING_FIRST_QUESTION" ||
+                          interviewState === "GENERATING_NEXT_QUESTION"
+                        ? "bg-gradient-to-br from-amber-400 to-orange-500 shadow-amber-500/25"
+                        : "bg-gradient-to-br from-indigo-500 to-violet-600 shadow-indigo-500/25"
                   }`}
                 >
                   <Volume2 className="h-12 w-12 text-white" />
@@ -784,10 +1037,10 @@ export default function LiveAIInterviewRoom() {
                     {interviewState === "AI_SPEAKING"
                       ? "Alex is speaking"
                       : !timerStarted
-                      ? "Initializing audio..."
-                      : micLevel > 0.08
-                      ? "Voice detected"
-                      : "Speak naturally when ready"}
+                        ? "Initializing audio..."
+                        : micLevel > 0.08
+                          ? "Voice detected"
+                          : "Speak naturally when ready"}
                   </span>
                 </div>
               </div>
@@ -798,7 +1051,8 @@ export default function LiveAIInterviewRoom() {
             <div className="flex flex-col h-full space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold flex items-center gap-2">
-                  <Code2 className="h-4 w-4 text-indigo-400" /> {challenge?.title || "Coding Challenge"}
+                  <Code2 className="h-4 w-4 text-indigo-400" />{" "}
+                  {challenge?.title || "Coding Challenge"}
                 </h2>
                 <div className="flex items-center gap-2">
                   <select
@@ -820,7 +1074,9 @@ export default function LiveAIInterviewRoom() {
                   </button>
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground">{challenge?.description}</p>
+              <p className="text-xs text-muted-foreground">
+                {challenge?.description}
+              </p>
               <textarea
                 value={codeValue}
                 onChange={(e) => setCodeValue(e.target.value)}
@@ -829,7 +1085,8 @@ export default function LiveAIInterviewRoom() {
               />
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[11px] text-muted-foreground">
-                  {codeReview?.review?.summary || "Python runs in an isolated timeout sandbox; other languages use AI review."}
+                  {codeReview?.review?.summary ||
+                    "Python runs in an isolated timeout sandbox; other languages use AI review."}
                 </span>
                 <button
                   type="button"
@@ -845,25 +1102,44 @@ export default function LiveAIInterviewRoom() {
         </div>
 
         {/* Right Side: Candidate Video + 6-Section Progress */}
-        <div className="lg:col-span-4 flex flex-col gap-4 overflow-y-auto">
+        <div className="lg:col-span-4 flex flex-col gap-3 lg:min-h-0 lg:overflow-y-auto">
           <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
-            <div className="aspect-video rounded-xl bg-black/80 overflow-hidden border border-border relative flex items-center justify-center">
-              <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
-              {!camActive && <span className="text-xs text-muted-foreground">Camera Off</span>}
+            <div className="aspect-video max-h-[25vh] rounded-xl bg-black/80 overflow-hidden border border-border relative flex items-center justify-center">
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="w-full h-full object-cover"
+              />
+              {!camActive && (
+                <span className="text-xs text-muted-foreground">
+                  Camera Off
+                </span>
+              )}
               <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/60 text-white text-[11px]">
                 {interview?.candidate_name || "Candidate"}
               </span>
             </div>
 
             <div className="grid grid-cols-3 gap-1.5 text-[10px]">
-              <div className={`px-2 py-1 rounded border text-center ${!muted ? "border-emerald-500/30 text-emerald-400" : "border-rose-500/30 text-rose-400"}`}>
-                <Mic className="h-3 w-3 inline mr-1" /> {muted ? "Muted" : "Mic On"}
+              <div
+                className={`px-2 py-1 rounded border text-center ${!muted ? "border-emerald-500/30 text-emerald-400" : "border-rose-500/30 text-rose-400"}`}
+              >
+                <Mic className="h-3 w-3 inline mr-1" />{" "}
+                {muted ? "Muted" : "Mic On"}
               </div>
-              <div className={`px-2 py-1 rounded border text-center ${camActive ? "border-emerald-500/30 text-emerald-400" : "border-border text-muted-foreground"}`}>
-                <Camera className="h-3 w-3 inline mr-1" /> {camActive ? "Cam On" : "Cam Off"}
+              <div
+                className={`px-2 py-1 rounded border text-center ${camActive ? "border-emerald-500/30 text-emerald-400" : "border-border text-muted-foreground"}`}
+              >
+                <Camera className="h-3 w-3 inline mr-1" />{" "}
+                {camActive ? "Cam On" : "Cam Off"}
               </div>
-              <div className={`px-2 py-1 rounded border text-center ${screenActive ? "border-emerald-500/30 text-emerald-400" : "border-border text-muted-foreground"}`}>
-                <Monitor className="h-3 w-3 inline mr-1" /> {screenActive ? "Shared" : "No Share"}
+              <div
+                className={`px-2 py-1 rounded border text-center ${screenActive ? "border-emerald-500/30 text-emerald-400" : "border-border text-muted-foreground"}`}
+              >
+                <Monitor className="h-3 w-3 inline mr-1" />{" "}
+                {screenActive ? "Shared" : "No Share"}
               </div>
             </div>
           </div>
@@ -872,13 +1148,14 @@ export default function LiveAIInterviewRoom() {
             <div className="flex items-center justify-between text-xs font-semibold">
               <span>Interview Sections</span>
               <span className="text-indigo-400">
-                Section {(progress?.current_section_index ?? 0) + 1} of {progress?.total_sections ?? 6}
+                Section {(progress?.current_section_index ?? 0) + 1} of{" "}
+                {progress?.total_sections ?? 6}
               </span>
             </div>
             <div className="space-y-1.5">
               {(progress?.sections || []).map((sec) => {
-                const done = sec.state==="Completed";
-                const active = sec.state==="In Progress";
+                const done = sec.state === "Completed";
+                const active = sec.state === "In Progress";
                 return (
                   <div
                     key={sec.index}
@@ -886,11 +1163,13 @@ export default function LiveAIInterviewRoom() {
                       done
                         ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
                         : active
-                        ? "border-indigo-500/40 bg-indigo-500/15 text-indigo-300 font-semibold"
-                        : "border-border text-muted-foreground"
+                          ? "border-indigo-500/40 bg-indigo-500/15 text-indigo-300 font-semibold"
+                          : "border-border text-muted-foreground"
                     }`}
                   >
-                    <span className="truncate">{sec.index + 1}. {sec.name} · {sec.state}</span>
+                    <span className="truncate">
+                      {sec.index + 1}. {sec.name} · {sec.state}
+                    </span>
                     {done && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
                   </div>
                 );
@@ -904,10 +1183,14 @@ export default function LiveAIInterviewRoom() {
       <footer className="h-16 shrink-0 px-5 border-t border-border bg-card flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           <span>
-            {progress?.core_questions_asked ?? 0} of {progress?.total_core_questions ?? 12} core questions completed
+            {progress?.core_questions_asked ?? 0} of{" "}
+            {progress?.total_core_questions ?? 12} core questions completed
           </span>
           <div className="w-32 h-1.5 rounded-full bg-muted overflow-hidden">
-            <div className="h-full bg-indigo-500" style={{ width: `${progress?.progress_percent ?? 0}%` }} />
+            <div
+              className="h-full bg-indigo-500"
+              style={{ width: `${progress?.progress_percent ?? 0}%` }}
+            />
           </div>
         </div>
 
@@ -917,12 +1200,18 @@ export default function LiveAIInterviewRoom() {
             onClick={() => {
               const next = !muted;
               setMuted(next);
-              wsRef.current?.send(JSON.stringify({ type: next ? "mute" : "unmute" }));
+              wsRef.current?.send(
+                JSON.stringify({ type: next ? "mute" : "unmute" }),
+              );
             }}
             aria-label={muted ? "Unmute microphone" : "Mute microphone"}
             className={`p-2.5 rounded-xl border ${muted ? "border-rose-500 text-rose-400 bg-rose-500/10" : "border-border hover:bg-muted"}`}
           >
-            {muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            {muted ? (
+              <MicOff className="h-4 w-4" />
+            ) : (
+              <Mic className="h-4 w-4" />
+            )}
           </button>
           {isTechnicalRole && (
             <button
