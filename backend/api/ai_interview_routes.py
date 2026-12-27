@@ -620,6 +620,245 @@ def record_interview_event(
     }
 
 
+class CodingSessionSubmitRequest(BaseModel):
+    question_index: int = Field(ge=0, le=3)
+    code: str = Field(min_length=1, max_length=40000)
+    language: str = "javascript"
+
+
+class CodingDraftRequest(BaseModel):
+    question_index: int = Field(ge=0, le=3)
+    code: str = Field("", max_length=40000)
+    language: str = "javascript"
+
+
+def _build_four_coding_questions(
+    target_role: str, difficulty: str, skills: list[str], language: str
+) -> list[dict[str, Any]]:
+    """Build 4 deterministic, role-tailored technical coding questions saved once per session."""
+    skill_str = ", ".join(skills[:4]) if skills else target_role
+    is_py = language == "python"
+    return [
+        {
+            "index": 0,
+            "title": "Array Deduplication & Frequency Ranking",
+            "difficulty": difficulty,
+            "topic": f"Data Structures ({skill_str})",
+            "description": (
+                f"Tailored for {target_role} ({difficulty}). Given a list of strings/identifiers, "
+                "return the top K most frequent items sorted by highest frequency first, breaking ties alphabetically."
+            ),
+            "starter_code": (
+                "def top_k_frequent(items, k):\n    # Return top k items by frequency (tie-break alphabetically)\n    pass\n"
+                if is_py
+                else "function topKFrequent(items, k) {\n  // Return top k items by frequency (tie-break alphabetically)\n}\n"
+            ),
+        },
+        {
+            "index": 1,
+            "title": "Sliding Window Rate Limiter",
+            "difficulty": difficulty,
+            "topic": "Algorithms & System Logic",
+            "description": (
+                f"Tailored for {target_role} ({difficulty}). Implement a rate limiter that allows at most `limit` "
+                "requests per `windowMs` for each userId. Expired timestamps must be cleaned up efficiently."
+            ),
+            "starter_code": (
+                "class RateLimiter:\n    def __init__(self, limit, window_ms):\n        self.limit = limit\n        self.window_ms = window_ms\n\n    def allow(self, user_id, timestamp_ms):\n        # Return True if allowed, False otherwise\n        pass\n"
+                if is_py
+                else "class RateLimiter {\n  constructor(limit, windowMs) {\n    this.limit = limit;\n    this.windowMs = windowMs;\n  }\n\n  allow(userId, timestampMs) {\n    // Return true if allowed, false otherwise\n  }\n}\n"
+            ),
+        },
+        {
+            "index": 2,
+            "title": "Safe Nested Object Merger / Deep Clone",
+            "difficulty": difficulty,
+            "topic": f"Practical Engineering ({skill_str})",
+            "description": (
+                f"Tailored for {target_role} ({difficulty}). Write a function that deeply merges two configuration "
+                "objects without mutating either input. Arrays should be replaced cleanly, and nested dicts/objects merged recursively."
+            ),
+            "starter_code": (
+                "def deep_merge(base, override):\n    # Return a new merged dict without mutating inputs\n    pass\n"
+                if is_py
+                else "function deepMerge(base, override) {\n  // Return a new merged object without mutating inputs\n}\n"
+            ),
+        },
+        {
+            "index": 3,
+            "title": "Async Retry with Exponential Backoff",
+            "difficulty": difficulty,
+            "topic": "Reliability & Problem Solving",
+            "description": (
+                f"Tailored for {target_role} ({difficulty}). Implement a helper that executes an operation up to "
+                "`maxRetries` times, waiting exponentially longer after each failure, and raises/rejects with the last error if all attempts fail."
+            ),
+            "starter_code": (
+                "async def retry_with_backoff(fn, max_retries=3, base_delay=0.1):\n    # Retry fn with exponential backoff\n    pass\n"
+                if is_py
+                else "async function retryWithBackoff(fn, maxRetries = 3, baseDelayMs = 100) {\n  // Retry fn with exponential backoff\n}\n"
+            ),
+        },
+    ]
+
+
+def _score_coding_rubric(code: str, review_result: dict[str, Any]) -> dict[str, Any]:
+    review = review_result.get("review") or {}
+    base = review.get("score")
+    non_empty_lines = [l for l in code.splitlines() if l.strip() and not l.strip().startswith(("//", "#"))]
+    if base is None:
+        base = min(90, max(35, 30 + len(non_empty_lines) * 6))
+    base = int(max(0, min(100, round(float(base)))))
+    has_return = bool(re.search(r"\breturn\b", code))
+    has_cond = bool(re.search(r"\b(if|for|while|map|filter|reduce|try)\b", code))
+    return {
+        "overall": base,
+        "correctness": base,
+        "logic": min(100, max(20, base + (4 if has_cond else -8))),
+        "code_quality": min(100, max(25, base + (3 if len(non_empty_lines) >= 4 else -6))),
+        "efficiency": min(100, max(25, base - 2 + (5 if has_return else -5))),
+        "problem_solving": min(100, max(25, base + (2 if has_return and has_cond else -4))),
+        "feedback": str(review.get("summary") or review.get("feedback") or "Solution evaluated by AI."),
+    }
+
+
+def _compute_final_coding_assessment(submissions: dict[str, Any]) -> dict[str, Any]:
+    metrics = ["correctness", "logic", "code_quality", "efficiency", "problem_solving"]
+    items = [submissions[k]["scores"] for k in sorted(submissions.keys())]
+    avg = lambda key: round(sum(it[key] for it in items) / len(items)) if items else 0
+    scores = {m: avg(m) for m in metrics}
+    overall = round(sum(scores.values()) / len(metrics)) if metrics else 0
+    strengths = [m.replace("_", " ").title() for m, v in scores.items() if v >= 70]
+    improvements = [m.replace("_", " ").title() for m, v in scores.items() if v < 70]
+    return {
+        "overall_score": overall,
+        "scores": scores,
+        "questions_completed": len(items),
+        "strengths": strengths or ["Completed all 4 coding challenges"],
+        "improvements": improvements or ["Practice edge-case handling and optimal complexity"],
+        "summary": (
+            f"Completed all 4 technical coding challenges with an overall coding assessment of {overall}%."
+        ),
+    }
+
+
+@ai_interview_router.post("/{interview_id}/coding/session/init")
+async def init_coding_session(
+    interview_id: int,
+    language: str = "javascript",
+    _auth=Depends(require_local_or_authenticated),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Generate and persist exactly 4 fixed coding questions ONCE per interview session."""
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
+    if not session:
+        raise HTTPException(status_code=404, detail="Interview not found.")
+
+    existing = session.coding_challenge or {}
+    if isinstance(existing.get("questions"), list) and len(existing["questions"]) == 4:
+        return existing
+
+    questions = _build_four_coding_questions(
+        session.target_role,
+        session.difficulty,
+        list(session.primary_skills or []),
+        language,
+    )
+    state = {
+        "mode": "four_question",
+        "language": language,
+        "questions": questions,
+        "current_index": 0,
+        "drafts": {},
+        "submissions": {},
+        "final_assessment": None,
+        "created_at": datetime.utcnow().isoformat(),
+    }
+    session.coding_challenge = state
+    db.commit()
+    return state
+
+
+@ai_interview_router.patch("/{interview_id}/coding/session/draft")
+def save_coding_session_draft(
+    interview_id: int,
+    payload: CodingDraftRequest,
+    _auth=Depends(require_local_or_authenticated),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Persist code draft without ever modifying or replacing the fixed question."""
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
+    if not session:
+        raise HTTPException(status_code=404, detail="Interview not found.")
+    state = dict(session.coding_challenge or {})
+    drafts = dict(state.get("drafts") or {})
+    drafts[str(payload.question_index)] = {
+        "code": payload.code,
+        "language": payload.language,
+    }
+    state["drafts"] = drafts
+    session.coding_challenge = state
+    db.commit()
+    return {"saved": True, "question_index": payload.question_index}
+
+
+@ai_interview_router.post("/{interview_id}/coding/session/submit")
+async def submit_coding_session_answer(
+    interview_id: int,
+    payload: CodingSessionSubmitRequest,
+    _auth=Depends(require_local_or_authenticated),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Evaluate the submitted code for the fixed question and advance only after submission."""
+    session = (
+        db.query(AIInterviewSession)
+        .filter(AIInterviewSession.id == interview_id)
+        .first()
+    )
+    if not session:
+        raise HTTPException(status_code=404, detail="Interview not found.")
+    state = dict(session.coding_challenge or {})
+    questions = state.get("questions") or []
+    if len(questions) != 4:
+        raise HTTPException(409, "Initialize coding session first.")
+    q = questions[payload.question_index]
+    result = await review_coding_submission(q, payload.code, payload.language)
+    scored = _score_coding_rubric(payload.code, result)
+
+    submissions = dict(state.get("submissions") or {})
+    submissions[str(payload.question_index)] = {
+        "question_index": payload.question_index,
+        "title": q["title"],
+        "language": payload.language,
+        "code": payload.code,
+        "scores": scored,
+        "execution": result.get("execution"),
+        "submitted_at": datetime.utcnow().isoformat(),
+    }
+    drafts = dict(state.get("drafts") or {})
+    drafts[str(payload.question_index)] = {
+        "code": payload.code,
+        "language": payload.language,
+    }
+    state["submissions"] = submissions
+    state["drafts"] = drafts
+    state["current_index"] = min(3, len(submissions))
+    if len(submissions) >= 4:
+        state["final_assessment"] = _compute_final_coding_assessment(submissions)
+    session.coding_challenge = state
+    session.coding_submission = submissions[str(payload.question_index)]
+    db.commit()
+    return state
+
+
 @ai_interview_router.post("/{interview_id}/coding/generate")
 async def create_coding_challenge_for_interview(
     interview_id: int,

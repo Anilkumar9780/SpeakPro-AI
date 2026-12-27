@@ -21,6 +21,7 @@ import {
   Wifi,
 } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
+import { CodingModePanel } from "@/components/interview/CodingModePanel";
 import { API_BASE, WS_BASE } from "@/lib/api";
 import { audioSessionManager } from "@/lib/audioSessionManager";
 import {
@@ -820,11 +821,43 @@ export default function LiveAIInterviewRoom() {
     }
   };
 
-  const openCodingChallenge = async () => {
-    setCodingOpen(true);
-    if (!challenge) {
-      await generateNewChallenge(codingLang);
+  const [codingDoneCount, setCodingDoneCount] = useState(0);
+  const announcedCodingRef = useRef(false);
+
+  const speakCodingTransition = useCallback(async () => {
+    if (announcedCodingRef.current) return;
+    announcedCodingRef.current = true;
+    try {
+      const res = await backendFetch(`${API_BASE}/api/tts/speak`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: "Great, let's move to the Coding Challenge step. You have 4 technical coding questions. Write your solution in the editor and click Submit Answer when ready.",
+          speed: 1.0,
+        }),
+      });
+      if (!res.ok) return;
+      const url = URL.createObjectURL(await res.blob());
+      const audio = new Audio(url);
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play().catch(() => URL.revokeObjectURL(url));
+    } catch {
+      // non-blocking transition voice
     }
+  }, []);
+
+  const openCodingChallenge = () => {
+    stopAllPlayback();
+    setCodingOpen(true);
+    setPaused(true);
+    wsRef.current?.send(JSON.stringify({ type: "pause" }));
+    void speakCodingTransition();
+  };
+
+  const closeCodingChallenge = () => {
+    setCodingOpen(false);
+    setPaused(false);
+    wsRef.current?.send(JSON.stringify({ type: "resume" }));
   };
 
   const submitCode = async () => {
@@ -853,7 +886,7 @@ export default function LiveAIInterviewRoom() {
     .match(/tech|full|front|back|devops|ai|system/);
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-background text-foreground overflow-hidden">
+    <div className="h-screen w-full max-w-full flex flex-col bg-background text-foreground overflow-hidden">
       {/* Top Header */}
       <header className="h-16 shrink-0 px-5 border-b border-violet-500/20 bg-[#0b0f26]/95 backdrop-blur flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
@@ -1134,125 +1167,11 @@ export default function LiveAIInterviewRoom() {
               <div className="h-2" />
             </>
           ) : (
-            <div className="flex flex-col h-full min-h-0 gap-3 p-1">
-              {/* Coding Header */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-violet-600/25 text-violet-300">
-                    <Code2 className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <h2 className="truncate text-sm font-bold text-white">
-                      {challenge?.title || (generatingChallenge ? "Generating technical question…" : "Coding Challenge")}
-                    </h2>
-                    <span className="text-[10px] text-slate-400">
-                      Write your solution below and verify with AI
-                    </span>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={codingLang}
-                    onChange={(e) => {
-                      const nextLang = e.target.value;
-                      setCodingLang(nextLang);
-                      void generateNewChallenge(nextLang);
-                    }}
-                    className="rounded-lg border border-white/15 bg-[#0b0f26] px-2.5 py-1.5 text-xs text-white outline-none"
-                  >
-                    <option value="javascript">JavaScript</option>
-                    <option value="typescript">TypeScript</option>
-                    <option value="python">Python</option>
-                    <option value="java">Java</option>
-                  </select>
-                  <button
-                    type="button"
-                    disabled={generatingChallenge}
-                    onClick={() => void generateNewChallenge(codingLang)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-violet-400/35 bg-violet-500/15 px-2.5 py-1.5 text-xs font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-50"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    {generatingChallenge ? "Generating…" : "New Question"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCodingOpen(false)}
-                    className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10"
-                  >
-                    Back to Interview
-                  </button>
-                </div>
-              </div>
-
-              {/* Problem Description Card */}
-              <div className="max-h-28 overflow-auto rounded-xl border border-violet-500/20 bg-[#0d122c]/80 p-3 text-xs leading-relaxed text-slate-300">
-                {generatingChallenge
-                  ? "Asking AI to write a tailored technical coding question…"
-                  : challenge?.description || "Click 'New Question' to generate a coding problem."}
-              </div>
-
-              {/* Spacious Code Editor */}
-              <textarea
-                value={codeValue}
-                onChange={(e) => setCodeValue(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Tab") {
-                    e.preventDefault();
-                    const el = e.currentTarget;
-                    const start = el.selectionStart;
-                    const end = el.selectionEnd;
-                    const next = `${codeValue.slice(0, start)}  ${codeValue.slice(end)}`;
-                    setCodeValue(next);
-                    requestAnimationFrame(() => {
-                      el.selectionStart = el.selectionEnd = start + 2;
-                    });
-                  }
-                }}
-                spellCheck={false}
-                placeholder="// Write your solution here..."
-                className="flex-1 min-h-[200px] w-full resize-none rounded-xl border border-violet-500/25 bg-[#060a1b] p-4 font-mono text-xs leading-6 text-emerald-300 outline-none focus:border-violet-400"
-              />
-
-              {/* AI Verification Output Card */}
-              {codeReview?.result && (
-                <div className="max-h-36 overflow-auto rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs space-y-1">
-                  <div className="flex items-center justify-between gap-2 font-bold text-emerald-300">
-                    <span>AI Verification Feedback</span>
-                    {codeReview.result.review?.score != null && (
-                      <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 font-mono text-[11px]">
-                        Score: {codeReview.result.review.score}%
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-slate-200 leading-relaxed">
-                    {codeReview.result.review?.summary ||
-                      codeReview.result.review?.feedback ||
-                      "Solution reviewed by AI."}
-                  </p>
-                  {codeReview.result.execution?.executed && (
-                    <p className="font-mono text-[11px] text-sky-300">
-                      Sandbox: {codeReview.result.execution.stdout || codeReview.result.execution.stderr || "Executed cleanly"}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* Submit Footer */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <span className="text-[11px] text-slate-400">
-                  Python executes in a local sandbox; all languages receive AI verification.
-                </span>
-                <button
-                  type="button"
-                  disabled={submittingCode || !codeValue.trim()}
-                  onClick={submitCode}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-5 py-2.5 text-xs font-semibold text-white shadow-[0_0_18px_rgba(16,185,129,0.4)] hover:brightness-110 disabled:opacity-50"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  {submittingCode ? "Verifying with AI…" : "Submit & Verify with AI"}
-                </button>
-              </div>
-            </div>
+            <CodingModePanel
+              interviewId={interviewId}
+              onClose={closeCodingChallenge}
+              onProgress={setCodingDoneCount}
+            />
           )}
         </div>
 
@@ -1303,8 +1222,9 @@ export default function LiveAIInterviewRoom() {
             <div className="flex items-center justify-between text-xs font-semibold">
               <span>Interview Sections</span>
               <span className="text-indigo-400">
-                Section {(progress?.current_section_index ?? 0) + 1} of{" "}
-                {progress?.total_sections ?? 6}
+                Section{" "}
+                {codingOpen ? 7 : (progress?.current_section_index ?? 0) + 1} of{" "}
+                {(progress?.total_sections ?? 6) + 1}
               </span>
             </div>
             <div className="space-y-1.5">
@@ -1329,6 +1249,32 @@ export default function LiveAIInterviewRoom() {
                   </div>
                 );
               })}
+              {/* Step 7: Fixed 4-Question Technical Coding Challenge */}
+              <button
+                type="button"
+                onClick={openCodingChallenge}
+                className={`w-full px-3 py-2 rounded-lg border text-xs flex items-center justify-between transition ${
+                  codingDoneCount >= 4
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                    : codingOpen
+                      ? "border-violet-400/50 bg-violet-500/20 text-violet-200 font-semibold"
+                      : "border-border text-muted-foreground hover:bg-white/5"
+                }`}
+              >
+                <span className="truncate">
+                  7. Coding Challenge ·{" "}
+                  {codingDoneCount >= 4
+                    ? "Completed"
+                    : codingOpen
+                      ? `In Progress (${codingDoneCount}/4)`
+                      : codingDoneCount > 0
+                        ? `${codingDoneCount}/4 Done`
+                        : "Pending"}
+                </span>
+                {codingDoneCount >= 4 && (
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                )}
+              </button>
             </div>
           </div>
         </div>
