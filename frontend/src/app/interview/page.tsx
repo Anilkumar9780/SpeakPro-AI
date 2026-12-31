@@ -68,11 +68,11 @@ export default function InterviewPrepPage() {
           setQuestions(data.questions || []);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     apiFetch<{ interviews: HistoryRow[] }>("/api/v1/interviews/history")
       .then((d) => setHistory((d.interviews || []).slice(0, 5)))
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const handleGenerate = async (e: React.FormEvent) => {
@@ -107,7 +107,7 @@ export default function InterviewPrepPage() {
   };
 
   return (
-    <main className="mx-auto max-w-7xl space-y-3 p-0 md:p-0">
+    <main className="mx-auto space-y-3 p-0 md:p-0">
       {/* Top Hero Banner */}
       <header className="relative overflow-hidden rounded-3xl border border-violet-500/25 bg-[#0c1029] p-6 md:p-7 shadow-2xl">
         <div
@@ -266,11 +266,10 @@ export default function InterviewPrepPage() {
                     key={label}
                     type="button"
                     onClick={() => setRoleTitle(label)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                      active
-                        ? "border-violet-400 bg-gradient-to-r from-violet-600 to-indigo-500 text-white shadow-[0_0_16px_rgba(124,58,237,0.45)]"
-                        : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
-                    }`}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${active
+                      ? "border-violet-400 bg-gradient-to-r from-violet-600 to-indigo-500 text-white shadow-[0_0_16px_rgba(124,58,237,0.45)]"
+                      : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                      }`}
                   >
                     <Icon className="h-3.5 w-3.5" /> {label}
                   </button>

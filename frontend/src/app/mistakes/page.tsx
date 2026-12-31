@@ -106,7 +106,7 @@ export default function MistakesPage() {
   };
 
   return (
-    <main className="mx-auto max-w-7xl space-y-5 p-4 md:p-6">
+    <main className="mx-auto space-y-3 p-0 md:p-0">
       {/* Top Hero Banner */}
       <header className="relative overflow-hidden rounded-3xl border border-violet-500/25 bg-[#0c1029] p-6 md:p-7 shadow-2xl">
         <div
@@ -320,11 +320,10 @@ export default function MistakesPage() {
                             {m.occurrences}× seen
                           </span>
                           <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                              m.mastered
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${m.mastered
                                 ? "bg-emerald-500/15 text-emerald-300"
                                 : "bg-amber-500/15 text-amber-300"
-                            }`}
+                              }`}
                           >
                             {m.mastered ? (
                               <>
@@ -357,11 +356,10 @@ export default function MistakesPage() {
                           type="button"
                           onClick={() => void toggleMaster(m.id)}
                           title={m.mastered ? "Unmark mastered" : "Mark mastered"}
-                          className={`rounded-lg border p-1.5 ${
-                            m.mastered
+                          className={`rounded-lg border p-1.5 ${m.mastered
                               ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                               : "border-white/10 text-slate-400 hover:text-white"
-                          }`}
+                            }`}
                         >
                           <CheckCircle2 className="h-4 w-4" />
                         </button>

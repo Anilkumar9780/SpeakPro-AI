@@ -223,7 +223,7 @@ export default function PronunciationPage() {
     `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
   return (
-    <main className="mx-auto max-w-7xl space-y-3 p-0 md:p-0">
+    <main className="mx-auto  space-y-3 p-0 md:p-0">
       {/* Top Hero Banner */}
       <header className="relative overflow-hidden rounded-3xl border border-violet-500/25 bg-[#0c1029] p-6 md:p-7 shadow-2xl">
         <div
@@ -282,8 +282,8 @@ export default function PronunciationPage() {
                 setResult(null);
               }}
               className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${active
-                  ? "border-violet-400 bg-gradient-to-r from-violet-600 to-indigo-500 text-white shadow-[0_0_18px_rgba(124,58,237,0.5)]"
-                  : "border-white/10 bg-[#10142f]/80 text-slate-300 hover:border-violet-400/40 hover:text-white"
+                ? "border-violet-400 bg-gradient-to-r from-violet-600 to-indigo-500 text-white shadow-[0_0_18px_rgba(124,58,237,0.5)]"
+                : "border-white/10 bg-[#10142f]/80 text-slate-300 hover:border-violet-400/40 hover:text-white"
                 }`}
             >
               {d.focus_area}
@@ -348,8 +348,8 @@ export default function PronunciationPage() {
                       setResult(null);
                     }}
                     className={`rounded-full border px-3 py-1 text-[11px] font-medium transition ${activeWordIdx == null
-                        ? "border-sky-400 bg-sky-500/20 text-sky-200"
-                        : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                      ? "border-sky-400 bg-sky-500/20 text-sky-200"
+                      : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
                       }`}
                   >
                     Full Sentence
@@ -363,8 +363,8 @@ export default function PronunciationPage() {
                         setResult(null);
                       }}
                       className={`rounded-full border px-3 py-1 text-[11px] font-medium transition ${activeWordIdx === idx
-                          ? "border-sky-400 bg-sky-500/20 text-sky-200"
-                          : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                        ? "border-sky-400 bg-sky-500/20 text-sky-200"
+                        : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
                         }`}
                     >
                       {w.word}

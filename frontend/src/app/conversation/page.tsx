@@ -187,7 +187,7 @@ export default function ConversationPage() {
   const progressPct = Math.min(100, Math.round((userTurns / targetTurns) * 100));
 
   return (
-    <main className="mx-auto max-w-7xl space-y-3 p-0 md:p-0">
+    <main className="mx-auto space-y-3 p-0 md:p-0">
       {/* Top Hero Banner with Integrated 6 Mode Cards */}
       <header className="relative overflow-hidden rounded-3xl border border-violet-500/25 bg-[#0c1029] p-5 md:p-6 shadow-2xl space-y-5">
         <div
@@ -245,8 +245,8 @@ export default function ConversationPage() {
                   if (first) setSelectedTopic(first.title);
                 }}
                 className={`relative flex flex-col items-center justify-between gap-2.5 rounded-2xl border p-3.5 text-center transition ${active
-                    ? "border-sky-400/80 bg-gradient-to-b from-violet-600/35 to-indigo-900/50 shadow-[0_0_26px_rgba(56,189,248,0.28)]"
-                    : "border-white/10 bg-white/[0.05] hover:border-violet-400/40 hover:bg-white/[0.08]"
+                  ? "border-sky-400/80 bg-gradient-to-b from-violet-600/35 to-indigo-900/50 shadow-[0_0_26px_rgba(56,189,248,0.28)]"
+                  : "border-white/10 bg-white/[0.05] hover:border-violet-400/40 hover:bg-white/[0.08]"
                   }`}
               >
                 {active && (
@@ -267,8 +267,8 @@ export default function ConversationPage() {
                 </div>
                 <span
                   className={`mt-0.5 inline-flex w-full items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-semibold transition ${active
-                      ? "bg-gradient-to-r from-violet-600 to-indigo-500 text-white shadow-[0_0_14px_rgba(124,58,237,0.45)]"
-                      : "border border-white/15 bg-white/5 text-slate-200"
+                    ? "bg-gradient-to-r from-violet-600 to-indigo-500 text-white shadow-[0_0_14px_rgba(124,58,237,0.45)]"
+                    : "border border-white/15 bg-white/5 text-slate-200"
                     }`}
                 >
                   {active ? (
@@ -339,8 +339,8 @@ export default function ConversationPage() {
                     setMessages([]);
                   }}
                   className={`rounded-full border px-3 py-1 text-[11px] font-medium transition ${selectedTopic === sc.title
-                      ? "border-violet-400 bg-violet-600/30 text-white"
-                      : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                    ? "border-violet-400 bg-violet-600/30 text-white"
+                    : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
                     }`}
                 >
                   {sc.title}

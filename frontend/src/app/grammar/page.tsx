@@ -108,7 +108,7 @@ export default function GrammarPage() {
   }, {});
 
   return (
-    <main className="mx-auto max-w-7xl space-y-3 p-0 md:p-0">
+    <main className="mx-auto space-y-3 p-0 md:p-0">
       {/* Top Hero Banner */}
       <header className="relative overflow-hidden rounded-3xl border border-violet-500/25 bg-[#0c1029] p-6 md:p-7 shadow-2xl">
         <div
@@ -243,8 +243,8 @@ export default function GrammarPage() {
                   </span>
                   <span
                     className={`rounded-full px-3 py-1 text-[11px] font-semibold ${result.has_errors
-                        ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/30"
-                        : "bg-sky-500/15 text-sky-300 ring-1 ring-sky-400/30"
+                      ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/30"
+                      : "bg-sky-500/15 text-sky-300 ring-1 ring-sky-400/30"
                       }`}
                   >
                     {result.has_errors ? "Corrected" : "Looks Great!"}

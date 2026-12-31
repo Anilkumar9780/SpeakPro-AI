@@ -67,7 +67,7 @@ export default function RoadmapPage() {
           );
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   };
 
   useEffect(() => {
@@ -121,7 +121,7 @@ export default function RoadmapPage() {
   const overallPct = Math.round((completedCount / totalDays) * 100);
 
   return (
-    <main className="mx-auto max-w-7xl space-y-5 p-4 md:p-6">
+    <main className="mx-auto space-y-3 p-0 md:p-0">
       {/* Hero Banner */}
       <header className="relative overflow-hidden rounded-3xl border border-violet-500/25 bg-[#0c1029] p-6 md:p-7 shadow-2xl">
         <div
@@ -275,20 +275,18 @@ export default function RoadmapPage() {
                     </div>
                     <div className="flex items-center gap-2">
                       <span
-                        className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
-                          allDone
+                        className={`rounded-full px-3 py-1 text-[11px] font-semibold ${allDone
                             ? "bg-emerald-500/20 text-emerald-300"
                             : phaseDone > 0
                               ? "bg-sky-500/20 text-sky-300"
                               : "bg-white/10 text-slate-300"
-                        }`}
+                          }`}
                       >
                         {allDone ? "Completed" : phaseDone > 0 ? "In Progress" : "Ready"}
                       </span>
                       <ChevronDown
-                        className={`h-4 w-4 text-slate-400 transition-transform ${
-                          isOpen ? "rotate-180 text-violet-300" : ""
-                        }`}
+                        className={`h-4 w-4 text-slate-400 transition-transform ${isOpen ? "rotate-180 text-violet-300" : ""
+                          }`}
                       />
                     </div>
                   </button>
@@ -300,19 +298,17 @@ export default function RoadmapPage() {
                           key={item.id}
                           type="button"
                           onClick={() => void toggleItem(item.id)}
-                          className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition ${
-                            item.completed
+                          className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition ${item.completed
                               ? "border-emerald-500/40 bg-emerald-500/10"
                               : "border-white/10 bg-[#0b0f26]/75 hover:border-violet-400/40"
-                          }`}
+                            }`}
                         >
                           <div className="flex min-w-0 items-center gap-3">
                             <CheckCircle2
-                              className={`h-5 w-5 shrink-0 ${
-                                item.completed
+                              className={`h-5 w-5 shrink-0 ${item.completed
                                   ? "text-emerald-400"
                                   : "text-slate-600"
-                              }`}
+                                }`}
                             />
                             <div className="min-w-0">
                               <div className="truncate text-xs font-bold text-white sm:text-sm">
@@ -325,11 +321,10 @@ export default function RoadmapPage() {
                           </div>
 
                           <span
-                            className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-semibold ${
-                              item.completed
+                            className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-semibold ${item.completed
                                 ? "bg-emerald-500/20 text-emerald-300"
                                 : "border border-violet-400/35 bg-violet-600/25 text-violet-100"
-                            }`}
+                              }`}
                           >
                             {item.completed ? (
                               "Done"

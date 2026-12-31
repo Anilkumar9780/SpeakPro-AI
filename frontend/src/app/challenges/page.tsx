@@ -133,7 +133,7 @@ export default function ChallengesPage() {
   const progressPct = Math.round((completedIdx.length / PROMPTS.length) * 100);
 
   return (
-    <main className="mx-auto max-w-7xl space-y-5 p-4 md:p-6">
+    <main className="mx-auto space-y-3 p-0 md:p-0">
       {/* Top Hero Banner */}
       <header className="relative overflow-hidden rounded-3xl border border-violet-500/25 bg-[#0c1029] p-6 md:p-7 shadow-2xl">
         <div
@@ -237,9 +237,8 @@ export default function ChallengesPage() {
                 {Array.from({ length: 12 }, (_, i) => (
                   <span
                     key={i}
-                    className={`w-1 rounded-full bg-gradient-to-t from-violet-500 to-sky-400 ${
-                      running ? "animate-pulse" : "opacity-50"
-                    }`}
+                    className={`w-1 rounded-full bg-gradient-to-t from-violet-500 to-sky-400 ${running ? "animate-pulse" : "opacity-50"
+                      }`}
                     style={{ height: `${10 + Math.round(Math.abs(Math.sin(i * 0.7)) * 18)}px` }}
                   />
                 ))}
@@ -248,11 +247,10 @@ export default function ChallengesPage() {
               <button
                 type="button"
                 onClick={() => setRunning((r) => !r)}
-                className={`grid h-16 w-16 place-items-center rounded-full text-white transition hover:scale-105 ${
-                  running
-                    ? "bg-gradient-to-br from-rose-600 to-pink-500 shadow-[0_0_28px_rgba(244,63,94,0.55)] ring-4 ring-rose-500/25"
-                    : "bg-gradient-to-br from-violet-600 to-indigo-500 shadow-[0_0_28px_rgba(124,58,237,0.55)] ring-4 ring-violet-500/25"
-                }`}
+                className={`grid h-16 w-16 place-items-center rounded-full text-white transition hover:scale-105 ${running
+                  ? "bg-gradient-to-br from-rose-600 to-pink-500 shadow-[0_0_28px_rgba(244,63,94,0.55)] ring-4 ring-rose-500/25"
+                  : "bg-gradient-to-br from-violet-600 to-indigo-500 shadow-[0_0_28px_rgba(124,58,237,0.55)] ring-4 ring-violet-500/25"
+                  }`}
               >
                 {running ? (
                   <Pause className="h-7 w-7 fill-white" />
@@ -265,9 +263,8 @@ export default function ChallengesPage() {
                 {Array.from({ length: 12 }, (_, i) => (
                   <span
                     key={i}
-                    className={`w-1 rounded-full bg-gradient-to-t from-sky-400 to-violet-500 ${
-                      running ? "animate-pulse" : "opacity-50"
-                    }`}
+                    className={`w-1 rounded-full bg-gradient-to-t from-sky-400 to-violet-500 ${running ? "animate-pulse" : "opacity-50"
+                      }`}
                     style={{ height: `${10 + Math.round(Math.abs(Math.cos(i * 0.7)) * 18)}px` }}
                   />
                 ))}

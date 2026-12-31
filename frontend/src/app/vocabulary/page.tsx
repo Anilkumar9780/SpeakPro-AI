@@ -99,7 +99,7 @@ export default function VocabularyPage() {
         body: JSON.stringify({ text, speed: 0.95 }),
       });
       const blob = await res.blob();
-      new Audio(URL.createObjectURL(blob)).play().catch(() => {});
+      new Audio(URL.createObjectURL(blob)).play().catch(() => { });
     } catch {
       // ignore
     }
@@ -205,7 +205,7 @@ export default function VocabularyPage() {
   };
 
   return (
-    <main className="mx-auto max-w-7xl space-y-5 p-4 md:p-6">
+    <main className="mx-auto space-y-3 p-0 md:p-0">
       {/* Hero Banner */}
       <header className="relative overflow-hidden rounded-3xl border border-violet-500/25 bg-[#0c1029] p-6 md:p-7 shadow-2xl">
         <div
@@ -472,11 +472,10 @@ export default function VocabularyPage() {
                       key={key}
                       type="button"
                       onClick={() => setFilter(key)}
-                      className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-xs transition ${
-                        active
+                      className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-xs transition ${active
                           ? "border-violet-400/70 bg-gradient-to-r from-violet-600/35 to-indigo-600/25 text-white shadow-[0_0_18px_rgba(124,58,237,0.3)]"
                           : "border-white/5 bg-[#151a3c]/60 text-slate-300 hover:border-violet-400/30 hover:text-white"
-                      }`}
+                        }`}
                     >
                       <span className="flex items-center gap-2.5">
                         <Icon className={`h-4 w-4 ${tone}`} />
@@ -499,11 +498,10 @@ export default function VocabularyPage() {
                     setSelected(item);
                     setFeedback(null);
                   }}
-                  className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-xs transition ${
-                    selected?.id === item.id
+                  className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-xs transition ${selected?.id === item.id
                       ? "border-violet-400 bg-violet-600/25 text-white"
                       : "border-white/5 bg-[#151a3c]/50 text-slate-300 hover:bg-white/5"
-                  }`}
+                    }`}
                 >
                   <div>
                     <div className="font-semibold text-white">{item.word}</div>
@@ -530,11 +528,10 @@ export default function VocabularyPage() {
                     <button
                       type="button"
                       onClick={() => void toggleSave()}
-                      className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
-                        selected.saved
+                      className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold ${selected.saved
                           ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
                           : "border-white/15 bg-white/5 text-slate-200 hover:bg-white/10"
-                      }`}
+                        }`}
                     >
                       <Bookmark className="h-3.5 w-3.5" />
                       {selected.saved ? "Saved" : "Save"}
