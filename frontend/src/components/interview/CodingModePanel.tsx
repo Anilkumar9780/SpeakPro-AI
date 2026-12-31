@@ -285,13 +285,23 @@ export function CodingModePanel({
         <div className="flex flex-wrap items-center gap-1.5">
           {session.questions.map((q) => {
             const done = Boolean(session.submissions?.[String(q.index)]);
+            const unlocked =
+              q.index === 0 ||
+              done ||
+              Boolean(session.submissions?.[String(q.index - 1)]);
             const active = activeIdx === q.index && !showAssessment;
             return (
               <button
                 key={q.index}
                 type="button"
+                disabled={!unlocked}
+                title={
+                  unlocked
+                    ? `Open Question ${q.index + 1}`
+                    : `Submit Question ${q.index} first to unlock`
+                }
                 onClick={() => switchQuestion(q.index)}
-                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-35 disabled:cursor-not-allowed ${
                   active
                     ? "border-violet-400 bg-violet-600 text-white"
                     : done
@@ -299,7 +309,7 @@ export function CodingModePanel({
                       : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
                 }`}
               >
-                Q{q.index + 1} {done ? "✓" : ""}
+                Q{q.index + 1} {done ? "✓" : unlocked ? "" : "🔒"}
               </button>
             );
           })}

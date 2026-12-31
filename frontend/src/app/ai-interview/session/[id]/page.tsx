@@ -649,18 +649,15 @@ export default function LiveAIInterviewRoom() {
       if (fs) {
         setNeedsFullscreenEntry(false);
         setFullscreenError(null);
-      } else if (
-        !intentionalEndRef.current &&
-        focusModeRef.current === "strict"
-      ) {
+      } else if (!intentionalEndRef.current) {
         setFocusWarning(
-          "Interview paused. Please return to fullscreen to continue your interview.",
+          "You exited fullscreen mode. Would you like to stay in the interview or end it now?",
         );
         setPaused(true);
         wsRef.current?.send(JSON.stringify({ type: "pause" }));
         recordFocusEvent(
           "fullscreen_exit",
-          "Exited fullscreen during strict interview.",
+          "Exited fullscreen during interview.",
           true,
         );
       }
@@ -671,30 +668,50 @@ export default function LiveAIInterviewRoom() {
       );
     };
     const onVisChange = () => {
-      if (
-        document.hidden &&
-        !intentionalEndRef.current &&
-        focusModeRef.current === "strict"
-      ) {
+      if (document.hidden && !intentionalEndRef.current) {
         setFocusWarning(
-          "Interview paused. Please return to fullscreen to continue your interview.",
+          "You switched to another tab or window. Would you like to stay in the interview or end it now?",
         );
         setPaused(true);
         wsRef.current?.send(JSON.stringify({ type: "pause" }));
         recordFocusEvent(
           "tab_switch",
-          "Switched browser tab during strict interview.",
+          "Switched browser tab during interview.",
           true,
         );
+      }
+    };
+    const onWindowBlur = () => {
+      if (!intentionalEndRef.current) {
+        setFocusWarning(
+          "Another window was opened or focused. Would you like to stay in the interview or end it now?",
+        );
+        setPaused(true);
+        wsRef.current?.send(JSON.stringify({ type: "pause" }));
+        recordFocusEvent(
+          "window_blur",
+          "Focused another window during interview.",
+          true,
+        );
+      }
+    };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!intentionalEndRef.current) {
+        e.preventDefault();
+        e.returnValue = "";
       }
     };
     document.addEventListener("fullscreenchange", onFsChange);
     document.addEventListener("fullscreenerror", onFsError);
     document.addEventListener("visibilitychange", onVisChange);
+    window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
       document.removeEventListener("fullscreenchange", onFsChange);
       document.removeEventListener("fullscreenerror", onFsError);
       document.removeEventListener("visibilitychange", onVisChange);
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("beforeunload", onBeforeUnload);
     };
   }, [recordFocusEvent]);
 
@@ -824,6 +841,10 @@ export default function LiveAIInterviewRoom() {
   const [codingDoneCount, setCodingDoneCount] = useState(0);
   const announcedCodingRef = useRef(false);
 
+  const allVoiceSectionsCompleted =
+    (progress?.sections?.length ?? 0) > 0 &&
+    progress!.sections.every((sec) => sec.state === "Completed");
+
   const speakCodingTransition = useCallback(async () => {
     if (announcedCodingRef.current) return;
     announcedCodingRef.current = true;
@@ -847,6 +868,7 @@ export default function LiveAIInterviewRoom() {
   }, []);
 
   const openCodingChallenge = () => {
+    if (!allVoiceSectionsCompleted) return;
     stopAllPlayback();
     setCodingOpen(true);
     setPaused(true);
@@ -998,9 +1020,9 @@ export default function LiveAIInterviewRoom() {
               {screenWarning ? (
                 <button
                   onClick={handleReshareScreen}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold"
+                  className="px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold"
                 >
-                  Share Screen &amp; Resume
+                  Stay in Interview
                 </button>
               ) : (
                 <button
@@ -1010,14 +1032,14 @@ export default function LiveAIInterviewRoom() {
                     setPaused(false);
                     wsRef.current?.send(JSON.stringify({ type: "resume" }));
                   }}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold"
+                  className="px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold"
                 >
-                  Return to Fullscreen &amp; Resume
+                  Stay in Interview
                 </button>
               )}
               <button
                 onClick={handleEndInterview}
-                className="px-4 py-2 rounded-xl border border-rose-500/40 text-rose-400 text-xs font-semibold"
+                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold"
               >
                 End Interview
               </button>
@@ -1249,16 +1271,24 @@ export default function LiveAIInterviewRoom() {
                   </div>
                 );
               })}
-              {/* Step 7: Fixed 4-Question Technical Coding Challenge */}
+              {/* Step 7: Fixed 4-Question Technical Coding Challenge (locked until steps 1-6 complete) */}
               <button
                 type="button"
+                disabled={!allVoiceSectionsCompleted && codingDoneCount === 0}
                 onClick={openCodingChallenge}
-                className={`w-full px-3 py-2 rounded-lg border text-xs flex items-center justify-between transition ${
+                title={
+                  !allVoiceSectionsCompleted
+                    ? "Complete steps 1–6 before starting the Coding Challenge"
+                    : "Open Coding Challenge"
+                }
+                className={`w-full px-3 py-2 rounded-lg border text-xs flex items-center justify-between transition disabled:opacity-45 disabled:cursor-not-allowed ${
                   codingDoneCount >= 4
                     ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
                     : codingOpen
                       ? "border-violet-400/50 bg-violet-500/20 text-violet-200 font-semibold"
-                      : "border-border text-muted-foreground hover:bg-white/5"
+                      : allVoiceSectionsCompleted
+                        ? "border-violet-400/40 text-violet-200 hover:bg-violet-500/15"
+                        : "border-border text-muted-foreground"
                 }`}
               >
                 <span className="truncate">
@@ -1267,9 +1297,11 @@ export default function LiveAIInterviewRoom() {
                     ? "Completed"
                     : codingOpen
                       ? `In Progress (${codingDoneCount}/4)`
-                      : codingDoneCount > 0
-                        ? `${codingDoneCount}/4 Done`
-                        : "Pending"}
+                      : !allVoiceSectionsCompleted
+                        ? "Locked (finish 1–6)"
+                        : codingDoneCount > 0
+                          ? `${codingDoneCount}/4 Done`
+                          : "Ready"}
                 </span>
                 {codingDoneCount >= 4 && (
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
@@ -1317,10 +1349,17 @@ export default function LiveAIInterviewRoom() {
           {isTechnicalRole && (
             <button
               type="button"
+              disabled={!allVoiceSectionsCompleted && codingDoneCount === 0}
               onClick={openCodingChallenge}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-500/40 text-indigo-400 text-xs hover:bg-indigo-500/10"
+              title={
+                !allVoiceSectionsCompleted
+                  ? "Complete all voice sections (1–6) first to unlock Coding Mode"
+                  : "Open Coding Mode"
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-500/40 text-indigo-400 text-xs hover:bg-indigo-500/10 disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              <Code2 className="h-3.5 w-3.5" /> Coding
+              <Code2 className="h-3.5 w-3.5" />{" "}
+              {allVoiceSectionsCompleted ? "Coding" : "Coding (Locked)"}
             </button>
           )}
           <button
